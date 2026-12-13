@@ -30,7 +30,20 @@ public final class MainActivity extends Workspace {
         if (layers.isEmpty()) { colors(); buildHome(); }
     }
     LinearLayout grid(LinearLayout parent) {
-        LinearLayout r=row(); add(parent,r); space(parent,13); return r;
+        LinearLayout r=new LinearLayout(this) {
+            @Override protected void onMeasure(int widthSpec,int heightSpec) {
+                super.onMeasure(widthSpec,heightSpec);
+                // Measure text at its actual width first. A ScrollView gives its
+                // children unlimited height, so MATCH_PARENT would collapse.
+                for (int i=0;i<getChildCount();i++) {
+                    View child=getChildAt(i);
+                    if (!(child instanceof Space) && child.getMeasuredHeight()<getMeasuredHeight())
+                        child.measure(View.MeasureSpec.makeMeasureSpec(child.getMeasuredWidth(),View.MeasureSpec.EXACTLY),
+                                View.MeasureSpec.makeMeasureSpec(getMeasuredHeight(),View.MeasureSpec.EXACTLY));
+                }
+            }
+        };
+        r.setGravity(Gravity.TOP);add(parent,r);space(parent,13);return r;
     }
     @Override void buildHome() {
         if (home!=null) window.removeView(home);
@@ -101,7 +114,7 @@ public final class MainActivity extends Workspace {
             TextView v=label(choices[i],13,i==selected?onAccent:fg,true);
             v.setGravity(CENTER); v.setMinHeight(dp(46)); v.setSelected(i==selected); pad(v,2,8);
             press(v,i==selected?accent:0,22,i==selected?0:border,()->tap.accept(idx));
-            if (line.getChildCount()>0)space(line,4); add(line,v,0,MATCH,1);
+            if (line.getChildCount()>0)space(line,4); add(line,v,0,WRAP,1);
         }
     }
     void settings() {

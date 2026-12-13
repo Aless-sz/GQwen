@@ -174,7 +174,7 @@ abstract class Ui extends Activity {
         badge(box,id,color,mask,outline?33:39);
         space(box,outline?18:23); title(box,name,16); space(box,6);
         text(box,desc,13,muted); box.setMinimumHeight(dp(outline?135:158));
-        add(l,box,0,MATCH,1); return box;
+        add(l,box,0,WRAP,1); return box;
     }
     void appear(View v,int delay) {
         if (!animate) return;
