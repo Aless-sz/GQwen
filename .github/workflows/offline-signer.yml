@@ -1,0 +1,21 @@
+name: Build offline signing utility
+on:
+  push:
+    branches: [app-cuaderno-online]
+    paths: ['tools/offline/**','.github/workflows/offline-signer.yml']
+permissions:
+  contents: read
+jobs:
+  tools:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - name: Compile public code with the official apksig library
+        run: |
+          mkdir -p kit
+          curl -fsSL --retry 2 https://dl.google.com/dl/android/maven2/com/android/tools/build/apksig/8.10.1/apksig-8.10.1.jar -o kit/apksig.jar
+          javac --release 17 -cp kit/apksig.jar -d kit tools/offline/Sign.java
+          sha256sum kit/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: {name: signer, path: kit, retention-days: 1}
