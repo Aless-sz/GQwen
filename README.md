@@ -1,3 +1,39 @@
+# Cuaderno para Android
+
+Editor nativo de archivos .ipynb con Python local y opciones para pasar una copia a Google Colab.
+
+**Rama activa** · `app-cuaderno` · **0.1.0 de prueba** · ARM64 · Android 12 o superior.
+
+[Historial y próximos pasos](HISTORIAL.md) · [Código](Android/Cuaderno) · [Pruebas](https://github.com/Aless-sz/GQwen/actions/runs/49082889692) · [Capturas reales](docs/capturas/49082889692)
+
+<img alt="Python local" src="docs/capturas/49082889692/03-python.png" width="29%"> <img alt="Colab web" src="docs/capturas/49082889692/05-colab.png" width="29%"> <img alt="Ajustes de Cuaderno" src="docs/capturas/49082889692/06-ajustes.png" width="29%">
+
+## Primera prueba desde el teléfono
+
+1. En el ejemplo, ejecuta las dos celdas de Python en orden. Deben aparecer 76 y 19.0.
+2. Toca el código para editarlo y pulsa la marca de verificación. Usa el menú de cada celda para moverla o duplicarla.
+3. Exporta una copia .ipynb antes de cambiar de cuaderno. Para GPU o paquetes de Colab, elige **Menú → Google Colab** y abre tu copia en la web.
+
+La firma de pruebas cambia con cada compilación. Antes de desinstalar, conserva una copia de tus datos. Falta validar la versión ARM64 en el teléfono físico.
+
+## Las dos ramas de trabajo
+
+| Rama | Dónde continuar |
+| --- | --- |
+| [app-gqwen](https://github.com/Aless-sz/GQwen/tree/app-gqwen) | Chat, modelos y herramientas locales · [Historial](https://github.com/Aless-sz/GQwen/blob/app-gqwen/HISTORIAL.md) |
+| [app-cuaderno](https://github.com/Aless-sz/GQwen/tree/app-cuaderno) | Cuadernos .ipynb y Python en Android · [Historial](https://github.com/Aless-sz/GQwen/blob/app-cuaderno/HISTORIAL.md) |
+
+`main` conserva la referencia de Google AI Edge Gallery. `gqwen-android` documenta el primer ensayo sobre Gallery. `gqwen-dev` y `cuaderno-android` son puntos anteriores en la historia de las ramas activas. Hay seis nombres y dos aplicaciones en desarrollo. Se conservaron todas las referencias.
+
+## Si se corta la sesión
+
+> Continúa las dos apps de Aless-sz/GQwen. Lee README.md e HISTORIAL.md en app-gqwen y app-cuaderno. Compara los últimos commits y Actions con el último hito confirmado, retoma el primer pendiente y añade resultados y capturas al historial de cada rama. Conserva main y los respaldos. Sin gastos, contraseñas ni cambios en el candidato del laboratorio.
+
+---
+
+<details>
+<summary>Referencia original de Google AI Edge Gallery y sus licencias</summary>
+
 # Google AI Edge Gallery ✨
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
@@ -93,3 +129,5 @@ Licensed under the Apache License, Version 2.0. See the [LICENSE](LICENSE) file 
 *   [Hugging Face LiteRT Community](https://huggingface.co/litert-community)
 *   [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM)
 *   [Google AI Edge Documentation](https://ai.google.dev/edge)
+
+</details>
