@@ -1,0 +1,37 @@
+name: Cuaderno · Android 16
+on:
+  workflow_dispatch:
+  push:
+    branches: [app-cuaderno]
+    paths:
+      - '.github/workflows/app-cuaderno-android16.yml'
+      - '.github/android16/c/**'
+permissions:
+  contents: read
+jobs:
+  keyboard:
+    if: github.ref == 'refs/heads/app-cuaderno'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    defaults:
+      run:
+        working-directory: Android/Cuaderno
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build emulator variant
+        run: bash build.sh x86_64
+      - name: Test typing on Android 16 with the system keyboard
+        run: |
+          cp ../../.github/android16/c/keyboard.py tests/keyboard.py
+          sed -e 's/android-34;default/android-36;google_apis/g' -e 's/target=android-34/target=android-36/g' -e 's@tests/probe.py@tests/keyboard.py@g' tests/emulator.sh > build/android16.sh
+          grep -q 'android-36;google_apis' build/android16.sh
+          bash build/android16.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: Cuaderno-Android16
+          path: Android/Cuaderno/build/screens/*.png
+          if-no-files-found: warn
+          retention-days: 14
