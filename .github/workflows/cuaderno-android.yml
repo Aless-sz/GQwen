@@ -1,0 +1,32 @@
+name: Cuaderno Android
+on:
+  workflow_dispatch:
+  push:
+    branches: [cuaderno-android]
+    paths:
+      - 'Android/Cuaderno/**'
+      - '.github/workflows/cuaderno-android.yml'
+permissions:
+  contents: read
+jobs:
+  notebook:
+    if: github.ref == 'refs/heads/cuaderno-android'
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Android/Cuaderno
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the Python runtime and build JNI
+        run: |
+          OUT=$(mktemp -d)
+          abi=${{ matrix.abi }}
+          source native/prepare.sh
+          test -s "$OUT/lib/$abi/libcell.so"
