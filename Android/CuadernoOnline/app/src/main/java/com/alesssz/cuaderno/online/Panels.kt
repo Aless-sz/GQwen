@@ -3,6 +3,7 @@ package com.alesssz.cuaderno.online
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,14 +39,17 @@ print('Prueba de ejecución:', 347 * 29)"""
     val handler=LocalUriHandler.current
     Entry(text){runCatching{handler.openUri(url)}}
 }
-@Composable private fun Connection(l:Lab,login:()->Unit){
-    Note(l.status)
+@Composable private fun Connection(l:Lab,login:(Access)->Unit){
+    val free=!l.working&&l.waiting==null
+    val access=remember(l.authStatus,l.colabStatus,l.driveStatus){listOf(l.authStatus,l.colabStatus,l.driveStatus).filter{it.isNotBlank()}.joinToString("\n")}
+    if(access.isNotBlank())SelectionContainer{Note(access)}
+    if(l.status.isNotBlank()&&!access.contains(l.status)&&l.status!=l.colabStatus+"\n"+l.driveStatus)Note(l.status)
+    if(l.waiting!=null)Entry("Cancelar solicitud"){l.authFailed(oauthProblem(16))}
     if(!l.authorized){
-        Note("Consulta tu plan y sesiones de Colab y los archivos de Drive que autorizaste. El acceso se conserva en memoria. Conectar no crea máquinas.")
-        Button(login,Modifier.fillMaxWidth(),enabled=!l.working){Text("Continuar con Google")}
-        Link("https://console.cloud.google.com/auth/clients","Registro de la aplicación en Google")
+        Note("Consulta tu plan y los cuadernos permitidos. Autorizar la cuenta no inicia una máquina de Google.")
+        Button({login(Access.BOTH)},Modifier.fillMaxWidth(),enabled=free){Text("Continuar con Google")}
     }else{
-        Entry("Actualizar sesiones y permisos",!l.working){l.refresh()}
+        Entry("Actualizar sesiones y permisos",free){l.refresh()}
         if(l.activeKernel){
             Entry("Reconectar con el kernel",!l.working&&l.running<0){l.reconnect()}
             Entry("Gestionar kernel y archivos"){l.sheet="Entorno"}
@@ -63,17 +67,26 @@ print('Prueba de ejecución:', 347 * 29)"""
                     l.confirm("Se perderán el estado y los archivos temporales de este entorno. Comprueba primero las copias en Drive."){l.release(m)}
                 }
             }
-            Entry("Nuevo entorno",!l.working&&!l.activeKernel){l.sheet="Tipo de entorno"}
+            Entry("Nuevo entorno",!l.working&&!l.activeKernel&&a.specs.any{it.allowed}){l.sheet="Tipo de entorno"}
         }
         Entry("Desconectar esta cuenta",!l.working&&l.running<0){
             l.confirm("Se quitará el acceso de la memoria de la app. Los entornos de Google seguirán activos. El borrador se conserva en el teléfono."){l.disconnect()}
         }
         Link("https://myaccount.google.com/connections","Gestionar permisos en Google")
     }
+    if(!l.activeKernel){
+        if(l.authorized)Entry("Volver a autorizar Colab y Drive",free){login(Access.BOTH)}
+        Note("Para aislar un problema, puedes autorizar un solo servicio. Una autorización nueva sustituye los permisos en uso en esta app.")
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            OutlinedButton({login(Access.COLAB)},Modifier.weight(1f),enabled=free){Text("Solo Colab")}
+            OutlinedButton({login(Access.DRIVE)},Modifier.weight(1f),enabled=free){Text("Solo Drive")}
+        }
+    }
+    Entry("Revisar configuración de Google"){l.sheet="Registro de Google"}
     Link("https://colab.research.google.com/","Abrir Colab oficial")
 }
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun Panels(l:Lab,login:()->Unit){
+@Composable internal fun Panels(l:Lab,login:(Access)->Unit){
     var clean by rememberSaveable{mutableStateOf(false)}
     val load=rememberLauncherForActivityResult(OpenDocument()){uri->if(uri!=null)l.open(uri)}
     val save=rememberLauncherForActivityResult(CreateDocument("application/octet-stream")){uri->if(uri!=null)l.export(uri,clean)}
@@ -163,6 +176,18 @@ print('Prueba de ejecución:', 347 * 29)"""
                             Note(l.mountedNotice)
                         }
                         "Conexión"->Connection(l,login)
+                        "Registro de Google"->{
+                            Note("Si tu proyecto está en Prueba, agrega la misma cuenta que eliges en Android en Público → Usuarios de prueba → Add users. Guarda y comprueba que aparezca en la lista. No publiques la app.")
+                            Link("https://console.cloud.google.com/auth/audience","Usuarios de prueba")
+                            Note("El cliente OAuth debe ser de tipo Android y coincidir con la APK instalada. Puedes mantener pulsado el texto para copiarlo.")
+                            val fingerprint=remember{l.identity()}
+                            SelectionContainer{Note(fingerprint)}
+                            Link("https://console.cloud.google.com/auth/clients","Clientes de Google")
+                            Note("Comprueba las dos API en el mismo proyecto. No actives facturación.")
+                            Link("https://console.cloud.google.com/apis/library/colaboratory.googleapis.com","Colab API")
+                            Link("https://console.cloud.google.com/apis/library/drive.googleapis.com","Google Drive API")
+                            Entry("Volver a Conexión"){l.sheet="Conexión"}
+                        }
                         "Tipo de entorno"->{
                             Note("Perfiles según Google. La elegibilidad no asegura disponibilidad. La asignación puede consumir unidades. No aceptes si no quieres usar cuota.")
                             l.account?.specs?.forEach{spec->
@@ -176,7 +201,7 @@ print('Prueba de ejecución:', 347 * 29)"""
                             Note("Solo se listan los cuadernos permitidos para esta app. El selector de Android permite abrir otros archivos desde Drive.")
                             Entry("Abrir con el selector de Android",l.running<0){l.confirm("¿Cambiar el borrador local por el archivo que elijas?"){load.launch(arrayOf("*/*"))}}
                             Entry(if(l.authorized)"Administrar acceso" else "Conectar con Google"){l.sheet="Conexión"}
-                            Entry("Guardar una copia en Drive",l.authorized&&l.editable&&!l.working){
+                            Entry("Guardar una copia en Drive",l.driveOK&&l.editable&&!l.working){
                                 l.confirm("Se subirá una nueva copia con código y salidas. Revisa que no contengan secretos."){l.copyDrive()}
                             }
                             l.docs?.forEach{doc->Entry(doc.name,l.editable){l.confirm("¿Abrir esta copia en el editor?"){l.loadDrive(doc)}}}

@@ -44,6 +44,27 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
     var dir by mutableStateOf("")
     var activeKernel by mutableStateOf(false)
     var authorized by mutableStateOf(false)
+    var waiting by mutableStateOf<Access?>(null)
+    var authStatus by mutableStateOf("")
+    var colabStatus by mutableStateOf("")
+    var driveStatus by mutableStateOf("")
+    private var grants=emptySet<String>()
+    val colabOK get()=account!=null
+    val driveOK get()=docs!=null
+    fun authFailed(reason:String){
+        authStatus=(waiting?.let{it.label+" · "} ?: "")+reason
+        status=authStatus
+        waiting=null;sheet="Conexión"
+    }
+    fun identity():String{
+        val cert=runCatching{
+            val signatures=app.packageManager.getPackageInfo(app.packageName,android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+                .signingInfo?.apkContentsSigners
+            val bytes=requireNotNull(signatures?.firstOrNull()).toByteArray()
+            java.security.MessageDigest.getInstance("SHA-1").digest(bytes).joinToString(":"){v->"%02X".format(v.toInt() and 255)}
+        }.getOrDefault("No disponible")
+        return "Cuaderno Online 0.2.1\n"+app.packageName+"\nSHA-1\n"+cert
+    }
     var mountedNotice by mutableStateOf("")
     var matches by mutableStateOf<List<String>>(emptyList())
     private var api:Api?=null
@@ -185,27 +206,49 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
         }
         moveTo(list.firstOrNull{it>selected}?:list.first());status="Coincidencias en "+list.size+" celdas";sheet=""
     }
-    fun authorized(token:String){
-        if(working)return
-        val existing=jp
-        if(api==null){
-            val fresh=Api(token);api=fresh;jp=Jupyter(fresh,viewModelScope,::event)
-        } else if(existing?.kernel.isNullOrEmpty()){
-            disconnect();val fresh=Api(token);api=fresh;jp=Jupyter(fresh,viewModelScope,::event)
-        } else {status="Para cambiar de cuenta, desconecta primero el entorno.";return}
-        authorized=true;refresh()
+    fun authorized(token:String,allowed:Set<String>){
+        waiting=null;sheet="Conexión"
+        if(working||activeKernel){authFailed("Espera a que termine la operación o cierra el kernel antes de cambiar de acceso.");return}
+        if(api!=null)disconnect()
+        val fresh=Api(token);api=fresh;jp=Jupyter(fresh,viewModelScope,::event)
+        authorized=true;grants=allowed
+        authStatus="Google autorizó "+listOfNotNull("Colab".takeIf{COLAB_SCOPE in allowed},"Drive".takeIf{DRIVE_SCOPE in allowed}).joinToString(" y ")+"."
+        refresh()
     }
-    fun refresh()=task("Consultando la cuenta…"){
+    fun refresh()=task("Consultando los servicios…"){
         val service=google()
-        val colab=runCatching{service.account()}
-        val drive=runCatching{service.documents()}
-        account=colab.getOrNull();docs=drive.getOrNull()
-        status=listOf("Colab · "+(account?.tier?:colab.exceptionOrNull()?.explain()),"Drive · "+(docs?.let{"${it.size} cuadernos accesibles"}?:drive.exceptionOrNull()?.explain())).joinToString("\n")
+        colabStatus=if(COLAB_SCOPE in grants)"Colab · Consultando plan…" else "Colab · Sin permiso"
+        driveStatus=if(DRIVE_SCOPE in grants)"Drive · Consultando archivos…" else "Drive · Sin permiso"
+        supervisorScope {
+            if(COLAB_SCOPE in grants)launch{
+                val plan=runCatching{service.tier()}
+                if(plan.isFailure){
+                    account=null;colabStatus="Colab · Plan · "+plan.exceptionOrNull()!!.explain()
+                }else {
+                    val tier=plan.getOrThrow()
+                    colabStatus="Colab · "+tier+" · Consultando entornos…"
+                    val profiles=async{runCatching{service.specs()}}
+                    val machines=runCatching{service.machines()}
+                    val specs=profiles.await()
+                    account=Account(tier,machines.getOrDefault(emptyList()),specs.getOrDefault(emptyList()))
+                    colabStatus="Colab · "+tier+
+                        (machines.exceptionOrNull()?.let{"\nSesiones · "+it.explain()}?:"")+
+                        (specs.exceptionOrNull()?.let{"\nPerfiles · "+it.explain()}?:"")
+                }
+            }
+            if(DRIVE_SCOPE in grants)launch{
+                val drive=runCatching{service.documents()}
+                docs=drive.getOrNull()
+                driveStatus="Drive · "+(docs?.let{it.size.toString()+" cuadernos accesibles"}?:drive.exceptionOrNull()?.explain())
+            }
+        }
+        status=colabStatus+"\n"+driveStatus
     }
     fun disconnect(){
         if(working||running>=0)return
         jp?.detach();api?.close();jp=null;api=null;live=false;activeKernel=false
         docs=null;account=null;remote=null;dir="";authorized=false;created.clear()
+        grants=emptySet();colabStatus="";driveStatus="";authStatus=""
         status="Desconectado. Las máquinas de Google pueden seguir activas."
     }
     fun loadDrive(d:Doc){val service=api?:return;replaceBook(d.name){Book.read(service.download(d))}}

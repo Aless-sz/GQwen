@@ -73,14 +73,10 @@ class Api(private val credential:String) {
     }
     private suspend fun raw(b:Request.Builder):String=withContext(Dispatchers.IO) {
         http.newCall(b.build()).execute().use { r->
-            if(!r.isSuccessful)throw RemoteProblem(when(r.code){
-                401->"La autorización caducó. Vuelve a conectar con Google."
-                403->"Google denegó el acceso. Revisa el cliente OAuth, los permisos y las API habilitadas."
-                404->"Recurso ausente o sesión caducada. Actualiza la lista."
-                409->"El recurso ya existe. Actualiza antes de continuar."
-                429->"Google limitó las solicitudes. Espera antes de volver a intentar."
-                else->"El servidor devolvió HTTP "+r.code+". No se repetirá la solicitud automáticamente."
-            })
+            if(!r.isSuccessful) {
+                val problem=runCatching{r.peekBody(32*1024L).string()}.getOrDefault("")
+                throw RemoteProblem(httpProblem(r.code,problem))
+            }
             r.body?.byteStream()?.use{it.limited().toString(Charsets.UTF_8)}.orEmpty()
         }
     }
@@ -93,12 +89,10 @@ class Api(private val credential:String) {
         require(Regex("runtimes/[a-zA-Z0-9._-]+").matches(name)&&!name.endsWith("..")&&!name.endsWith("/."))
         return name
     }
-    suspend fun account():Account {
-        val tier=rest("v1beta/subscription").getString("tier").removePrefix("SUBSCRIPTION_TIER_").replace('_',' ')
-        val specs=rest("v1beta/runtimespecs").objects("runtimeSpecs").map{Spec(it.getJSONObject("key"),it.optBoolean("eligible"))}
-        val active=rest("v1beta/runtimes").objects("runtimes").map{Machine(runtimeId(it.getString("name")),Spec(it.getJSONObject("runtimeSpec"),true).label)}
-        return Account(tier,active,specs)
-    }
+    suspend fun tier()=rest("v1beta/subscription").getString("tier").removePrefix("SUBSCRIPTION_TIER_").replace('_',' ')
+    suspend fun specs()=rest("v1beta/runtimespecs").objects("runtimeSpecs").map{Spec(it.getJSONObject("key"),it.optBoolean("eligible"))}
+    suspend fun machines()=rest("v1beta/runtimes").objects("runtimes").map{Machine(runtimeId(it.getString("name")),Spec(it.getJSONObject("runtimeSpec"),true).label)}
+    suspend fun account():Account = Account(tier(),machines(),specs())
     suspend fun allocate(spec:Spec):String {
         if(!spec.allowed)throw RemoteProblem("Google no habilitó ese perfil.")
         val key=id()

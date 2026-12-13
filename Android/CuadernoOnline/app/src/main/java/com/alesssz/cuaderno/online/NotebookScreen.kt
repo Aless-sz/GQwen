@@ -134,7 +134,7 @@ private fun Cell(lab:Lab,i:Int,light:Boolean){
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NotebookScreen(lab:Lab,login:()->Unit){
+internal fun NotebookScreen(lab:Lab,login:(Access)->Unit){
     val light=lab.theme==1||(lab.theme==0&&!isSystemInDarkTheme())
     val black=lab.theme==3
     val palette=if(light)lightColorScheme(primary=Color(0xff874e00),background=Color(0xfffaf9f7),surfaceContainer=Color.White)
@@ -155,7 +155,7 @@ internal fun NotebookScreen(lab:Lab,login:()->Unit){
                         Text(lab.saving,fontSize=11.sp,color=palette.onSurfaceVariant,lineHeight=14.sp)
                     }
                     TextButton({lab.sheet="Conexión"}){
-                        Text(if(lab.live)"En línea" else "Conectar",color=if(lab.live&&!light)Color(0xff80d6aa) else palette.primary)
+                        Text(when {lab.live->"En línea";lab.colabOK->"Entornos";lab.driveOK->"Drive";lab.authorized->"Revisar";else->"Conectar"},color=if(lab.live&&!light)Color(0xff80d6aa) else palette.primary)
                     }
                     IconButton({lab.sheet="Configuración"}){Icon(Icons.Default.Settings,"Configuración")}
                 }

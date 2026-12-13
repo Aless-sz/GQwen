@@ -65,4 +65,22 @@ class NotebookTest {
             assertEquals(0,api.http.dispatcher.runningCallsCount())
         }finally{j.detach();api.close()}
     }
+    @Test fun leastPrivilege(){
+        assertEquals(setOf(DRIVE_SCOPE),Access.DRIVE.granted(listOf(COLAB_SCOPE,DRIVE_SCOPE)))
+        assertEquals(setOf(COLAB_SCOPE),Access.BOTH.granted(listOf(COLAB_SCOPE)))
+        assertTrue(Access.COLAB.granted(listOf(DRIVE_SCOPE)).isEmpty())
+    }
+    @Test fun noRawServerTextInErrors(){
+        val raw="""{"error":{"message":"private-text","details":[{"reason":"SERVICE_DISABLED"}]}}"""
+        val visible=httpProblem(403,raw)
+        assertTrue(visible.contains("deshabilitado"))
+        assertFalse(visible.contains("private-text"))
+        assertFalse(httpProblem(403,"invalid-private-text").contains("private-text"))
+        assertTrue(httpProblem(401,"").contains("401"))
+    }
+    @Test fun keepTypedAuthorizationFailure(){
+        assertTrue(oauthProblem(10,true).contains("cliente de tipo Android"))
+        assertTrue(oauthProblem(16,true).contains("usuario de prueba"))
+        assertTrue(oauthProblem(null,true).contains("sin código"))
+    }
 }

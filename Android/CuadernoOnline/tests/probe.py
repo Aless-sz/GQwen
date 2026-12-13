@@ -42,6 +42,8 @@ def main():
     find("Conectar");photo('01-editor')
     tap("Código 1");sh("input","text","x=347*29");time.sleep(1.2);find("x=347*29");photo("02-python")
     back();tap("Ejecutar celda 1");find("Continuar con Google");photo("03-sin-conexion")
+    find("Solo Colab");find("Solo Drive");tap("Revisar configuración de Google")
+    find("Usuarios de prueba");find("Clientes de Google");photo("10-identidad-pruebas")
     tap("Cerrar");tap("+ Texto");find("Texto 2")
     tap("Texto 2");sh("input","text","Nota");time.sleep(1.2);find("Nota");back();photo("04-nota")
     tap("Configuración");find("AMOLED");tap("AMOLED");photo("05-configuracion")
