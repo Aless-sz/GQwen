@@ -6,6 +6,17 @@
 
 > Continúa las dos apps de Aless-sz/GQwen. Lee README.md e HISTORIAL.md en app-gqwen y app-cuaderno. Compara los últimos commits y Actions con el último hito confirmado, retoma el primer pendiente y añade resultados y capturas al historial de cada rama. Conserva main y los respaldos. Sin gastos, contraseñas ni cambios en el candidato del laboratorio.
 
+## 13 de diciembre de 2026 · Teclado y Android 16
+
+**Prueba de escritura aprobada** · [Revisión de pruebas a186a0bb](https://github.com/Aless-sz/GQwen/commit/a186a0bba8f63a95b62ba0c442aedf7b588097bf) · [Actions 49084332309](https://github.com/Aless-sz/GQwen/actions/runs/49084332309) · [Prueba de teclado](.github/android16/g/keyboard.py)
+
+Se activó AMOLED en el emulador Android 16 x86_64 y se escribió Hola_GQwen en el chat con el teclado en pantalla. Enviar sin modelo abrió el aviso correspondiente. Al volver, el borrador seguía en el campo. El primer pendiente es conservar datos entre versiones y probar la carga real en el teléfono con los archivos autorizados. La prueba x86_64 excluye el motor ARM64.
+
+En el APK original se comprobó también la arquitectura con readelf. La biblioteca de GQwen es ARM64 y todos sus segmentos de carga tienen una alineación de al menos 16 KiB. Esta revisión de pruebas no cambió el código de la app ni reemplazó el APK firmado. Se puede volver al código probado desde la entrada 0.1.0.
+
+- [08-teclado.png](docs/capturas/49084332309/08-teclado.png)
+- [09-sin-modelo.png](docs/capturas/49084332309/09-sin-modelo.png)
+
 ## 13 de diciembre de 2026 · Versión 0.1.0 de prueba
 
 Se conserva esta versión para comparar futuras pruebas. El código evaluado es [552c6d40](https://github.com/Aless-sz/GQwen/tree/552c6d40e3662da40399b64017f4a3a90710f0cb/Android/GQwen). Ver [Actions 49083075591](https://github.com/Aless-sz/GQwen/actions/runs/49083075591). Las revisiones exclusivamente de documentación no recompilan la app.

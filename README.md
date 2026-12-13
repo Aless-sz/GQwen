@@ -8,6 +8,8 @@ Chat personal, herramientas locales e importación de modelos GGUF para Android.
 
 <img alt="Inicio" src="docs/capturas/49083075591/01-inicio.png" width="29%"> <img alt="Chat" src="docs/capturas/49083075591/04-chat.png" width="29%"> <img alt="Adjuntos" src="docs/capturas/49083075591/05-adjuntos.png" width="29%">
 
+[Prueba adicional de teclado en Android 16](https://github.com/Aless-sz/GQwen/actions/runs/49084332309) · [Evidencia y pendientes](HISTORIAL.md)
+
 ## Primera prueba desde el teléfono
 
 1. Abre **Chat local**, toca el cálculo sugerido y envíalo. Debe aparecer 90. Puedes probar esto sin descargar ningún peso.

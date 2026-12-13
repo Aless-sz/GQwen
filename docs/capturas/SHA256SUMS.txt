@@ -7,3 +7,5 @@
 2381cf71e5e79566c9cfc553ba5b04cec3f16a221723c92c2f98a296456b87f1  docs/capturas/49083075591/07-modelos.png
 24dc66a46ddb0e46353d743c1b06ccd797c600f3df46bf60dababef912364188  docs/capturas/49082858350/GQwen-Inicio-inicial.png
 0f02d1e3a56435d6edddc66cd83ec250baddc1842fdc75ec4720cc6ee48cc728  docs/capturas/49082858350/GQwen-Menu-inicial.png
+2a7150daa071aabf391470e07a2292ccc292f9b3d33b7de3496ae50a1db3cecf  docs/capturas/49084332309/08-teclado.png
+73fa317e15216cdec743a6452a4438e6166fe92f3fdcbbcf42665f94f190ec67  docs/capturas/49084332309/09-sin-modelo.png
