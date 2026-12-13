@@ -8,6 +8,8 @@ Editor nativo de archivos .ipynb con Python local y opciones para pasar una copi
 
 <img alt="Python local" src="docs/capturas/49082889692/03-python.png" width="29%"> <img alt="Colab web" src="docs/capturas/49082889692/05-colab.png" width="29%"> <img alt="Ajustes de Cuaderno" src="docs/capturas/49082889692/06-ajustes.png" width="29%">
 
+[Prueba adicional de teclado en Android 16](https://github.com/Aless-sz/GQwen/actions/runs/49084333918) · [Evidencia y pendientes](HISTORIAL.md)
+
 ## Primera prueba desde el teléfono
 
 1. En el ejemplo, ejecuta las dos celdas de Python en orden. Deben aparecer 76 y 19.0.

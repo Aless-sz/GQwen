@@ -6,6 +6,17 @@
 
 > Continúa las dos apps de Aless-sz/GQwen. Lee README.md e HISTORIAL.md en app-gqwen y app-cuaderno. Compara los últimos commits y Actions con el último hito confirmado, retoma el primer pendiente y añade resultados y capturas al historial de cada rama. Conserva main y los respaldos. Sin gastos, contraseñas ni cambios en el candidato del laboratorio.
 
+## 13 de diciembre de 2026 · Teclado y Android 16
+
+**Edición, ejecución y reinicio aprobados** · [Revisión de pruebas b351caef](https://github.com/Aless-sz/GQwen/commit/b351caefd2b97fb1efeba5785346d351a33c88d1) · [Actions 49084333918](https://github.com/Aless-sz/GQwen/actions/runs/49084333918) · [Prueba de teclado](.github/android16/c/keyboard.py)
+
+En un emulador Android 16 x86_64 se creó una celda desde la barra, se escribió 12345 con el teclado visible y se guardó. CPython evaluó esa expresión. Tras un cierre forzado aparecieron tanto la entrada como la salida. Probar a continuación los borradores dañados, detener una ejecución y exportar una copia de prueba en el teléfono real.
+
+En el APK original se comprobó también la arquitectura con readelf. Las 72 bibliotecas nativas son ARM64 y todos sus segmentos de carga tienen una alineación de al menos 16 KiB. Esta revisión de pruebas no cambió el código de la app ni reemplazó el APK firmado. Se puede volver al código probado desde la entrada 0.1.0.
+
+- [08-edicion.png](docs/capturas/49084333918/08-edicion.png)
+- [09-ejecucion.png](docs/capturas/49084333918/09-ejecucion.png)
+
 ## 13 de diciembre de 2026 · Versión 0.1.0 de prueba
 
 Se conserva esta versión para comparar futuras pruebas. El código evaluado es [c84a2a2c](https://github.com/Aless-sz/GQwen/tree/c84a2a2c0ce508ddcc508eafc21b8123ff35d7ae/Android/Cuaderno). Ver [Actions 49082889692](https://github.com/Aless-sz/GQwen/actions/runs/49082889692). Las revisiones exclusivamente de documentación no recompilan la app.
