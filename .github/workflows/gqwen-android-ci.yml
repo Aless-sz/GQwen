@@ -2,7 +2,7 @@ name: GQwen Android CI
 on:
   workflow_dispatch:
   push:
-    branches: [gqwen-dev]
+    branches: [app-gqwen]
     paths:
       - 'Android/GQwen/**'
       - '.github/workflows/gqwen-android-ci.yml'
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   arm64:
-    if: github.ref == 'refs/heads/gqwen-dev'
+    if: github.ref == 'refs/heads/app-gqwen'
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     steps:
@@ -61,7 +61,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   android-ui:
-    if: github.ref == 'refs/heads/gqwen-dev'
+    if: github.ref == 'refs/heads/app-gqwen'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
