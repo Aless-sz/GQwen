@@ -51,8 +51,7 @@ struct Request {
         Backend backend;
         auto mp = llama_model_default_params();
         mp.n_gpu_layers = 0;
-        mp.use_mmap = true;
-        mp.use_mlock = false;
+        mp.load_mode = LLAMA_LOAD_MODE_MMAP;
         mp.lazy_mode = LLAMA_LAZY_MODE_ON;
         mp.progress_callback = progress;
         mp.progress_callback_user_data = &guard;
@@ -83,8 +82,20 @@ struct Request {
             float scale = 1.f;
             if (!adapter || llama_set_adapters_lora(ctx.get(), &adapter, 1, &scale)) return 7;
         }
+        std::unique_ptr<llama_batch_ext, decltype(&llama_batch_ext_free)> batch(
+            llama_batch_ext_init(ctx.get()), llama_batch_ext_free);
+        if (!batch) return 8;
+        llama_pos pos = 0;
         auto decode = [&](llama_token *ptr, int size) {
-            return !guard.check(true) && llama_decode(ctx.get(), llama_batch_get_one(ptr, size)) == 0;
+            if (guard.check(true)) return false;
+            llama_batch_ext_clear(batch.get());
+            for (int i = 0; i < size; ++i) {
+                const int idx = llama_batch_ext_add_token(batch.get(), 0, ptr[i]);
+                if (idx < 0 || !llama_batch_ext_set_pos(batch.get(), idx, &pos) ||
+                    !llama_batch_ext_set_output_logits(batch.get(), idx, i == size - 1)) return false;
+                ++pos;
+            }
+            return llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get()) == 0;
         };
         for (int i = 0; i < n; i += 64) {
             if (!decode(ids.data() + i, std::min(n-i, 64))) return 8;
