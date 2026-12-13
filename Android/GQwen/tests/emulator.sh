@@ -30,4 +30,10 @@ adb shell wm density 420
 adb shell cmd uimode night yes
 sleep 4
 timeout 45 adb install -r build/smoke.apk
+if [[ "${WITH_MODEL:-1}" == 1 ]]; then
+  curl --retry 2 -fsSL --max-time 220 -o /tmp/qwen.gguf 'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf?download=true'
+  echo '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db  /tmp/qwen.gguf' | sha256sum -c -
+  adb push /tmp/qwen.gguf /sdcard/Download/qwen.gguf
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/qwen.gguf
+fi
 python3 -u tests/probe.py

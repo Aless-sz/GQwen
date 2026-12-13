@@ -195,6 +195,7 @@ abstract class Ui extends Activity {
         panel.setClickable(true); shade.addView(panel,params);
         View old=layers.isEmpty()?home:layers.peek().shade;
         if(old!=null)old.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if(kind==0 && old!=null)old.setVisibility(View.INVISIBLE);
         layers.push(layer);
         window.addView(shade,MATCH,MATCH);
         if(animate) {
@@ -209,7 +210,7 @@ abstract class Ui extends Activity {
         hideKeyboard();
         Layer old=layers.pop(); old.onDismiss.run();
         View next=layers.isEmpty()?home:layers.peek().shade;
-        if(next!=null) next.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        if(next!=null) {next.setVisibility(View.VISIBLE);next.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);}
         if(!animate) {window.removeView(old.shade);return;}
         old.shade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         old.panel.animate().cancel();
@@ -219,7 +220,7 @@ abstract class Ui extends Activity {
     }
     void clearLayers() {
         while(!layers.isEmpty()) {Layer x=layers.pop();x.onDismiss.run();window.removeView(x.shade);}
-        if(home!=null) home.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        if(home!=null) {home.setVisibility(View.VISIBLE);home.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);}
     }
     LinearLayout page(String title) {
         LinearLayout root=column(); root.setBackgroundColor(bg);

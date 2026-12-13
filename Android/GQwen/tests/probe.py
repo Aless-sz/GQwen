@@ -19,7 +19,7 @@ def find(label):
     for i in range(4):
         try: nodes=list(tree().iter('node'))
         except Exception: nodes=[]
-        for n in nodes:
+        for n in reversed(nodes):
             if label in (n.get("text"),n.get("content-desc")): return n
         time.sleep(.5)
     photo("error")
@@ -49,6 +49,26 @@ def gqwen():
     tap("Pregunta a GQwen");sh('input','text','Hola_GQwen');find('Hola_GQwen');photo("07-teclado")
     back();tap("Enviar");find("Falta el modelo");back();find("Hola_GQwen")
     tap('Calcular  (24 + 6) × 3');tap('Enviar');find('90');photo('08-calculo')
-    start(pkg);tap("Menú");tap("Historial");tap("(24 + 6) × 3");find("90")
+    start(pkg);tap("Menú");tap("Historial");find("1 intercambios");photo("09-historial");tap("(24 + 6) × 3");find("90");photo("10-restaurado")
     print("PASS Android 16 keyboard, attachment, model picker, library, offline calculation and encrypted history")
+    import os
+    if os.getenv('WITH_MODEL','1')!='1':return
+    tap("Seleccionar modelo");tap("Importar GGUF");tap("Copia privada")
+    time.sleep(2)
+    def labels():return [n.get("text") or n.get("content-desc") for n in tree().iter("node")]
+    if 'qwen.gguf' not in labels():
+        if 'Show roots' in labels():tap("Show roots")
+        else: sh('input','swipe',1,1000,880,1000,300);time.sleep(1)
+        tap("Downloads")
+    tap('qwen.gguf')
+    for _ in range(15):
+        ls=labels()
+        row=next((v for v in ls if v and 'qwen2' in v and 'Q4_K_M' in v),None)
+        if row or "No se importó" in ls:break
+        time.sleep(1)
+    photo('11-modelo')
+    assert row,ls
+    tap(row);find('Usar en el chat');photo("12-detalle");tap("Usar en el chat");find('Adjuntar')
+    start(pkg);tap("Seleccionar modelo");find(row)
+    print("PASS Android 16 real external Qwen via Android DocumentsUI, quantization and persisted selection")
 if __name__=='__main__':gqwen()
