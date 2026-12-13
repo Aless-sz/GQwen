@@ -1,0 +1,50 @@
+package com.alesssz.cuaderno.online
+
+import org.json.*
+import java.nio.ByteBuffer
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayInputStream
+
+class NotebookTest {
+    @Test fun notebookV4(){
+        val text="""{"nbformat":4,"nbformat_minor":0,"metadata":{"colab":{"name":"Conservar"}},"cells":[{"cell_type":"code","metadata":{},"source":["x = 2\n","print(x)"],"outputs":[{"output_type":"stream","name":"stdout","text":["2\n"]}],"execution_count":1}]}"""
+        val b=Book.read(text)
+        assertEquals("x = 2\nprint(x)",b.source(0))
+        assertEquals("2\n",b.out(0).single().text)
+        assertEquals("Conservar",Book.read(b.json()).root.getJSONObject("metadata").getJSONObject("colab").getString("name"))
+        assertTrue(Book.read(b.json(true)).out(0).isEmpty())
+        assertEquals(1,b.out(0).size)
+        b.set(0,"x = 3");assertTrue(b.out(0).isEmpty())
+    }
+    @Test fun rejectingInvalid(){
+        for(t in listOf("{}", """{"nbformat":3,"cells":[]}""","""{"nbformat":4,"cells":[{"cell_type":"code","source":123}]}""")){
+            assertTrue(runCatching{Book.read(t)}.isFailure)
+        }
+        assertThrows(RemoteProblem::class.java){ByteArrayInputStream(ByteArray(81)).limited(80)}
+    }
+    @Test fun undoRedo(){
+        val h=History();val b=Book.blank();h.record(b)
+        b.insert(1,"markdown","## Texto");b.swap(0,1)
+        val c=h.step(b,true)!!
+        assertEquals(1,c.size);assertEquals("## Texto",h.step(c,false)!!.source(0))
+    }
+    @Test fun byteOffsets(){
+        val msg=ByteBuffer.allocate(16).putInt(2).putInt(12).putInt(14).put("{}".toByteArray()).putShort(0).array()
+        assertEquals("{}",Jupyter.unpack(msg))
+        msg[7]=8;assertTrue(runCatching{Jupyter.unpack(msg)}.isFailure)
+    }
+    @Test fun restrictions(){
+        for(p in listOf("../folder","api/./x","/foo","\\private","aa//bb","api/a\n"))assertFalse(Proxy.safePath(p))
+        assertTrue(Proxy.safePath("api/contents/Mis carpetas/análisis.ipynb"))
+        for(url in listOf("http://example.org","https://me@example.org","https://example.org/?q=a")){
+            assertThrows(RemoteProblem::class.java){Proxy.from(JSONObject().put("url",url).put("token","x"))}
+        }
+    }
+    @Test fun outputStream(){
+        val b=Book.blank()
+        repeat(3){b.append(0,"stream",JSONObject().put("text","a"))}
+        assertEquals("aaa",b.out(0).single().text)
+        b.append(0,"clear_output",JSONObject());assertTrue(b.out(0).isEmpty())
+    }
+}
