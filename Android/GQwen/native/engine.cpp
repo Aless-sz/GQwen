@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // CPU only. This library is loaded exclusively in the private :inference process.
 #include <jni.h>
+#include <unistd.h>
+#include <cstdio>
+#include <cstring>
 #include <llama.h>
 #include <sys/resource.h>
 #include <algorithm>
@@ -42,12 +45,58 @@ struct Backend {
     }
     ~Backend() { llama_backend_free(); }
 };
+struct ReadFile {
+    FILE *stream=nullptr;
+    explicit ReadFile(int fd) {
+        if (fd<0) return;
+        int copy=dup(fd);
+        if (copy<0) return;
+        if (lseek(copy,0,SEEK_SET)<0 || !(stream=fdopen(copy,"rb"))) close(copy);
+    }
+    ~ReadFile(){if(stream) fclose(stream);}
+};
+// The template belongs to the selected model, never to the previous chat.
+static bool render(const llama_model *model, const std::string &wire, int style, std::string &out) {
+    std::vector<std::string> texts;
+    for(size_t i=0;i<wire.size();) {
+        size_t end=wire.find('\0',i);
+        if(end==std::string::npos)end=wire.size();
+        texts.emplace_back(wire.substr(i,end-i));i=end+1;
+    }
+    if(texts.empty() || texts.size()%2!=1 || texts.size()>9) return false;
+    if(style==5) {out=texts.back();return true;}
+    std::vector<llama_chat_message> messages;
+    for(size_t i=0;i<texts.size();i++) messages.push_back({i%2?"assistant":"user",texts[i].c_str()});
+    const char *choices[]={nullptr,"chatml","llama3","gemma","mistral-v3"};
+    const char *tmpl=style>0 && style<5 ? choices[style]:llama_model_chat_template(model,nullptr);
+    char arch[96]={};
+    llama_model_meta_val_str(model,"general.architecture",arch,sizeof(arch));
+    if(style==0 && !strncmp(arch,"gemma4",6)) {
+        for(size_t i=0;i<texts.size();i++)
+            out+=std::string("<|turn>")+(i%2?"model":"user")+"\n"+texts[i]+"<turn|>\n";
+        out+="<|turn>model\n";return true;
+    }
+    if(!tmpl || !*tmpl) {
+        if(!strncmp(arch,"qwen",4)) tmpl="chatml";
+        else if(!strncmp(arch,"gemma",5)) tmpl="gemma";
+        else return false;
+    }
+    std::vector<char> buf(128*1024);
+    int len=llama_chat_apply_template(tmpl,messages.data(),messages.size(),true,buf.data(),buf.size());
+    if(len<=0 || size_t(len)>=buf.size())return false;
+    out.assign(buf.data(),len);
+    return true;
+}
 struct Request {
     Guard guard;
     std::string answer;
     int count = 0;
-    int run(const std::string &dir, bool withAdapter, const std::string &prompt, int limit) {
-        if (prompt.empty() || prompt.size() > 65536 || limit < 1 || limit > 768) return 4;
+    int run(int fd,int lora,const std::string &wire,int limit,int context,int threads,int style) {
+        if (fd<0 || context<512 || context>8192 || threads<1 || threads>8 || wire.size()>65536) return 4;
+        ReadFile file(fd), adapterFile(lora);
+        if (!file.stream || (lora>=0 && !adapterFile.stream)) return 13;
+        std::string prompt;
+        if (wire.empty() || limit < 1 || limit > 768) return 4;
         Backend backend;
         auto mp = llama_model_default_params();
         mp.n_gpu_layers = 0;
@@ -57,17 +106,18 @@ struct Request {
         mp.progress_callback_user_data = &guard;
         if (guard.check(true)) return guard.failure;
         std::unique_ptr<llama_model, decltype(&llama_model_free)> model(
-            llama_model_load_from_file((dir + "/model.gguf").c_str(), mp), llama_model_free);
+            llama_model_load_from_file_ptr(file.stream, mp), llama_model_free);
         if (!model || guard.check(true)) return 5;
         const llama_vocab *vocab = llama_model_get_vocab(model.get());
         if (!vocab) return 5;
-        std::vector<llama_token> ids(4096);
+        if (!render(model.get(), wire, style, prompt)) return 12;
+        std::vector<llama_token> ids(context);
         int n = llama_tokenize(vocab, prompt.data(), int(prompt.size()), ids.data(), int(ids.size()), true, true);
-        if (n <= 0 || n + limit > 4096) return 4;
+        if (n <= 0 || n + limit > context) return 4;
         auto cp = llama_context_default_params();
-        cp.n_ctx = 4096;
+        cp.n_ctx = context;
         cp.n_batch = cp.n_ubatch = 64;
-        cp.n_threads = cp.n_threads_batch = 4;
+        cp.n_threads = cp.n_threads_batch = threads;
         cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
         cp.type_k = GGML_TYPE_Q8_0;
         cp.type_v = GGML_TYPE_F16;
@@ -76,9 +126,9 @@ struct Request {
         std::unique_ptr<llama_context, decltype(&llama_free)> ctx(
             llama_init_from_model(model.get(), cp), llama_free);
         if (!ctx || guard.check(true)) return 6;
-        if (withAdapter) {
+        if (lora>=0) {
             // The model owns this adapter and releases it after the context.
-            auto *adapter = llama_adapter_lora_init(model.get(), (dir + "/adapter.gguf").c_str());
+            auto *adapter = llama_adapter_lora_init_from_file_ptr(model.get(), adapterFile.stream);
             float scale = 1.f;
             if (!adapter || llama_set_adapters_lora(ctx.get(), &adapter, 1, &scale)) return 7;
         }
@@ -125,18 +175,14 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_alesssz_gqwen_InferenceService_stopNative(JNIEnv *, jclass) { cancelled.store(true); }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_alesssz_gqwen_InferenceService_generate(JNIEnv *env, jclass, jstring folder,
-        jboolean adapter, jbyteArray input, jint budget, jintArray metrics) {
+Java_com_alesssz_gqwen_InferenceService_generate(JNIEnv *env, jclass, jint fd, jint lora, jbyteArray input, jint budget, jint context, jint threads, jint style, jintArray metrics) {
     Request r;
     int status = 8;
     try {
-        const char *path = env->GetStringUTFChars(folder, nullptr);
-        if (!path) return nullptr;
-        std::string dir(path);
-        env->ReleaseStringUTFChars(folder, path);
+        if (!input || !metrics) return nullptr;
         std::string prompt(env->GetArrayLength(input), 0);
         env->GetByteArrayRegion(input, 0, prompt.size(), reinterpret_cast<jbyte *>(prompt.data()));
-        status = r.run(dir, adapter, prompt, budget);
+        status = r.run(fd,lora,prompt,budget,context,threads,style);
     } catch (...) { status = 8; }
     r.guard.check(true);
     if (r.guard.failure) status = r.guard.failure;
