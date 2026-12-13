@@ -65,7 +65,7 @@ abstract class Chat extends WebPage {
 
     void openChat(String initial,int idx) {
         if(chatLayer!=null)return;
-        index=idx;
+        attached="";source="";index=idx;
         turns=idx<0?new JSONArray():chats.optJSONArray(idx);
         LinearLayout outer=column();outer.setBackgroundColor(bg);
         add(outer,header("GQwen",false,this::pop,"add","Nuevo chat",()->{
@@ -94,7 +94,7 @@ abstract class Chat extends WebPage {
         overlay(outer,0);chatLayer=layers.peek();
         chatLayer.onDismiss=()->{
             draft=editor.getText().toString();stop();chatLayer=null;
-            if(index>=0 || !draft.isEmpty()) { if(index>=0){attached="";source="";} }
+            attached="";source="";
         };
         refreshAttachment();drawChat();
         transcript.addOnLayoutChangeListener((v,left,top,right,bottomY,ol,ot,or,ob)->{

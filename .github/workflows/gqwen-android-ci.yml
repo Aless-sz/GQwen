@@ -71,7 +71,7 @@ jobs:
       - name: Assemble the same UI without the ARM-only library
         working-directory: Android/GQwen
         run: bash build.sh --ui-test
-      - name: Test on a fresh Android 15 x86_64 emulator
+      - name: Test on a fresh Android 14 x86_64 emulator
         working-directory: Android/GQwen
         run: bash tests/emulator.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
