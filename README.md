@@ -1,3 +1,39 @@
+# GQwen para Android
+
+Chat personal, herramientas locales e importación de modelos GGUF para Android.
+
+**Rama activa** · `app-gqwen` · **0.1.0 de prueba** · ARM64 · Android 12 o superior.
+
+[Historial y próximos pasos](HISTORIAL.md) · [Código](Android/GQwen) · [Pruebas](https://github.com/Aless-sz/GQwen/actions/runs/49083075591) · [Capturas reales](docs/capturas/49083075591)
+
+<img alt="Inicio" src="docs/capturas/49083075591/01-inicio.png" width="29%"> <img alt="Chat" src="docs/capturas/49083075591/04-chat.png" width="29%"> <img alt="Adjuntos" src="docs/capturas/49083075591/05-adjuntos.png" width="29%">
+
+## Primera prueba desde el teléfono
+
+1. Abre **Chat local**, toca el cálculo sugerido y envíalo. Debe aparecer 90. Puedes probar esto sin descargar ningún peso.
+2. En **Modelos → Cómo importar** está el enlace a la base exacta. Necesitas al menos 5 GiB de almacenamiento libre para la copia privada además de los originales.
+3. En **Modelos**, elige primero la base GGUF y después el LoRA v0.3. Espera la confirmación para cada archivo. Importar solo la base activa Gemma. La IA completa del laboratorio aún no forma parte de la app.
+
+La firma de pruebas cambia con cada compilación. Antes de desinstalar, conserva una copia de tus datos. Falta validar la versión ARM64 en el teléfono físico.
+
+## Las dos ramas de trabajo
+
+| Rama | Dónde continuar |
+| --- | --- |
+| [app-gqwen](https://github.com/Aless-sz/GQwen/tree/app-gqwen) | Chat, modelos y herramientas locales · [Historial](https://github.com/Aless-sz/GQwen/blob/app-gqwen/HISTORIAL.md) |
+| [app-cuaderno](https://github.com/Aless-sz/GQwen/tree/app-cuaderno) | Cuadernos .ipynb y Python en Android · [Historial](https://github.com/Aless-sz/GQwen/blob/app-cuaderno/HISTORIAL.md) |
+
+`main` conserva la referencia de Google AI Edge Gallery. `gqwen-android` documenta el primer ensayo sobre Gallery. `gqwen-dev` y `cuaderno-android` son puntos anteriores en la historia de las ramas activas. Hay seis nombres y dos aplicaciones en desarrollo. Se conservaron todas las referencias.
+
+## Si se corta la sesión
+
+> Continúa las dos apps de Aless-sz/GQwen. Lee README.md e HISTORIAL.md en app-gqwen y app-cuaderno. Compara los últimos commits y Actions con el último hito confirmado, retoma el primer pendiente y añade resultados y capturas al historial de cada rama. Conserva main y los respaldos. Sin gastos, contraseñas ni cambios en el candidato del laboratorio.
+
+---
+
+<details>
+<summary>Referencia original de Google AI Edge Gallery y sus licencias</summary>
+
 # Google AI Edge Gallery ✨
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
@@ -93,3 +129,5 @@ Licensed under the Apache License, Version 2.0. See the [LICENSE](LICENSE) file 
 *   [Hugging Face LiteRT Community](https://huggingface.co/litert-community)
 *   [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM)
 *   [Google AI Edge Documentation](https://ai.google.dev/edge)
+
+</details>
