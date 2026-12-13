@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="96dp" android:height="96dp" android:viewportWidth="96" android:viewportHeight="96">
+    <path android:fillColor="#212428" android:pathData="M48,0a48,48 0,1 1,0 96a48,48 0,1 1,0 -96"/>
+    <path android:fillColor="#F7BA4D" android:pathData="M25,20h46v56h-46z"/>
+    <path android:fillColor="#E38D32" android:pathData="M25,20h9v56h-9z"/>
+    <path android:fillColor="#222426" android:pathData="M45,36l-10,12 10,12 4,-4 -7,-8 7,-8zM57,36l10,12 -10,12 -4,-4 7,-8 -7,-8z"/>
+</vector>

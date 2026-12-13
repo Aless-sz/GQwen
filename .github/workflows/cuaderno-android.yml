@@ -2,7 +2,7 @@ name: Cuaderno Android
 on:
   workflow_dispatch:
   push:
-    branches: [cuaderno-android]
+    branches: [app-cuaderno]
     paths:
       - 'Android/Cuaderno/**'
       - '.github/workflows/cuaderno-android.yml'
@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   notebook:
-    if: github.ref == 'refs/heads/cuaderno-android'
+    if: github.ref == 'refs/heads/app-cuaderno'
     strategy:
       fail-fast: false
       matrix:
@@ -24,9 +24,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Verify the Python runtime and build JNI
-        run: |
-          OUT=$(mktemp -d)
-          abi=${{ matrix.abi }}
-          source native/prepare.sh
-          test -s "$OUT/lib/$abi/libcell.so"
+      - name: Assemble Android notebook with authenticated CPython archive
+        run: bash build.sh ${{ matrix.abi }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.abi == 'arm64-v8a'
+        with:
+          name: Cuaderno-arm64
+          path: |
+            Android/Cuaderno/build/Cuaderno*.apk
+            Android/Cuaderno/build/Cuaderno*.sha256
+          if-no-files-found: error
+          retention-days: 14
+      - name: Start Android, run two Python cells and take screenshots
+        if: matrix.abi == 'x86_64'
+        run: bash tests/emulator.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && matrix.abi == 'x86_64'
+        with:
+          name: Cuaderno-screens
+          path: Android/Cuaderno/build/screens/*.png
+          if-no-files-found: warn
+          retention-days: 14

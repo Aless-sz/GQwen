@@ -1,0 +1,51 @@
+"""Exercise Android controls by accessibility labels, saving actual emulator pixels."""
+import subprocess as sp, re, time, xml.etree.ElementTree as ET, pathlib, sys
+out=pathlib.Path('build/screens')
+out.mkdir(parents=True,exist_ok=True)
+def adb(*args):
+    return sp.check_output(['adb',*map(str,args)], timeout=22)
+def sh(*args):
+    return adb('shell',*args).decode(errors='replace')
+def photo(name):
+    time.sleep(.6)
+    data=adb("exec-out","screencap","-p")
+    assert data.startswith(b'\x89PNG') and len(data)>7000
+    (out/(name+'.png')).write_bytes(data)
+    print("Saved",name,len(data),flush=True)
+def tree():
+    sh("uiautomator","dump","/sdcard/verify.xml")
+    return ET.fromstring(adb("exec-out","cat","/sdcard/verify.xml"))
+def find(label):
+    for i in range(4):
+        try: nodes=list(tree().iter('node'))
+        except Exception: nodes=[]
+        for n in nodes:
+            if label in (n.get("text"),n.get("content-desc")): return n
+        time.sleep(.5)
+    photo("error")
+    print([n.get("text") or n.get("content-desc") for n in nodes if n.get("package","").startswith("com.alesssz")])
+    raise AssertionError(label)
+def tap(label):
+    n=find(label)
+    l,t,r,b=map(int,re.findall(r'\d+',n.get("bounds")))
+    sh("input","tap",(l+r)//2,(t+b)//2)
+    time.sleep(.43)
+def back():
+    sh('input','keyevent',4);time.sleep(.5)
+def start(package):
+    sh("am","force-stop",package)
+    print(sh('am','start','-W','-n',package+'/.MainActivity'))
+    time.sleep(1.5)
+def notebook():
+    pkg='com.alesssz.cuaderno'
+    start(pkg);find('Primer cuaderno');photo('01-editor')
+    tap('Ejecutar celda 2');photo('02-primera-celda')
+    find('Total: 76')
+    tap('Ejecutar celda 3');find('Promedio: 19.0');photo('03-python')
+    tap('Menú');find('Google Colab');photo('04-menu')
+    tap('Google Colab');find('Opciones del servicio web');photo('05-colab')
+    back();back();tap('Ajustes de Cuaderno');find('Ajustar líneas');photo('06-ajustes')
+    back();tap('Opciones celda 2');find('Duplicar');photo('07-opciones')
+    back();start(pkg);find('Promedio: 19.0')
+    print("PASS CPython, shared variables, menus and autosave")
+if __name__=='__main__':notebook()
