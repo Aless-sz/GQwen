@@ -1,10 +1,29 @@
-# GQwen · Historial y continuidad
+# GQwen Local · Bitácora y continuidad
 
-[Volver al inicio](README.md) · [Cambios de la rama](https://github.com/Aless-sz/GQwen/commits/app-gqwen) · [Flujo de pruebas](.github/workflows/gqwen-android-ci.yml)
+[Inicio](README.md) · [Cambios](https://github.com/Aless-sz/GQwen/commits/app-gqwen) · [Respaldo intacto 0.1.0](https://github.com/Aless-sz/GQwen/tree/respaldo/gqwen-0.1.0)
+
+## 13 de diciembre de 2026 · 0.2.0
+
+El prototipo 0.1 rechazaba cualquier modelo cuya huella no fuera una de las dos referencias. El nuevo índice de contenido separa importación de GGUF externo, verificación contra la huella publicada por Hugging Face y comprobación estricta de referencias. La clase histórica ModelFiles permanece para pruebas de regresión. La ruta en uso es Workspace → Library → Gguf → InferenceService. El identificador estable nuevo evita reemplazar una instalación con firma temporal. No migra el almacén cifrado anterior.
+
+| Ejecución | Evidencia |
+| --- | --- |
+| [49174607961](https://github.com/Aless-sz/GQwen/actions/runs/49174607961) | Prueba real en Linux x86_64 del lector y motor llama.cpp con Qwen2.5 0.5B Instruct Q4_K_M sin LoRA. Resultado Paris, 1 token y 589680 KiB de RSS máximo. No es Android. |
+| [49175170946](https://github.com/Aless-sz/GQwen/actions/runs/49175170946) | Fallo de compilación por importación faltante de JSONArray. Corregido antes de producir la APK. |
+| [49175233079](https://github.com/Aless-sz/GQwen/actions/runs/49175233079) | La prueba de historial pulsaba el control homónimo detrás de la pantalla visible. Se oculta la capa cubierta al abrir una pantalla completa y se comprueba la vista superior. |
+| [49175984049](https://github.com/Aless-sz/GQwen/actions/runs/49175984049) | Prueba de teclado y restauración cifrada en Android 16. |
+| [49175984120](https://github.com/Aless-sz/GQwen/actions/runs/49175984120) | 32 controles de núcleo, metadatos reales, casos dañados, ARM64 y alineación. En API 36 x86_64 se abrió Archivos de Android, se importó el fichero público, se seleccionó y se confirmó tras reinicio. [12 capturas](docs/capturas/49175984120). |
+| [49177013985](https://github.com/Aless-sz/GQwen/actions/runs/49177013985) | En otro emulador Android 16 x86_64 se compiló el motor para esa ABI, se importó el mismo GGUF y se ejecutó desde el chat a través del servicio aislado. Se obtuvo Paris, 1 token, 13,6 s y 635 MiB de pico. Incluye arranque y carga. La cifra de un token no predice el rendimiento sostenido en un teléfono. [Capturas](docs/capturas/49177013985). |
+
+**Control de entrada** · [Qwen público](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) · qwen2.5-0.5b-instruct-q4_k_m.gguf · 491400032 bytes · qwen2 · 291 tensores · SHA-256 `74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db`. Se fijó esa huella en la prueba para hacerla reproducible. No se exige en el importador general.
 
 ## Retomar desde el celular
 
-> Continúa las dos apps de Aless-sz/GQwen. Lee README.md e HISTORIAL.md en app-gqwen y app-cuaderno. Compara los últimos commits y Actions con el último hito confirmado, retoma el primer pendiente y añade resultados y capturas al historial de cada rama. Conserva main y los respaldos. Sin gastos, contraseñas ni cambios en el candidato del laboratorio.
+> Continúa el trabajo de Aless en Aless-sz/GQwen, ramas app-gqwen y app-cuaderno-online. Lee README e HISTORIAL de cada rama y las últimas ejecuciones de Actions. El siguiente hito de GQwen es una prueba física ARM64 con un Qwen externo, una pregunta y otra de seguimiento, medir pico de memoria y estado térmico, confirmar historial al reabrir y probar vínculo sin copia con un documento regular. No publicar datos del usuario ni tocar el laboratorio. Preservar firmas por app y comparar los hashes privados con los documentados. No confundir la variante de prueba x86 con una medición ARM. Mantener separado el objetivo de Colab.
+
+## Archivo histórico · versión 0.1.0
+
+Los apartados siguientes corresponden al prototipo restringido y se conservan como registro, no como instrucciones actuales.
 
 ## 13 de diciembre de 2026 · Teclado y Android 16
 
