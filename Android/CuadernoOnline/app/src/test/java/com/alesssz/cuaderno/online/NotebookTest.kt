@@ -47,4 +47,22 @@ class NotebookTest {
         assertEquals("aaa",b.out(0).single().text)
         b.append(0,"clear_output",JSONObject());assertTrue(b.out(0).isEmpty())
     }
+    @Test fun independentCredentials() {
+        val p=Proxy.from(JSONObject().put("url","https://example.org/opaque/").put("token","test-only").put("expireTime","2030-01-01T00:00:00Z"))
+        val r=p.request("api/contents/Mi carpeta/cuaderno #1.ipynb").build()
+        assertNull(r.header("Authorization"))
+        assertEquals("test-only",r.header("X-Colab-Runtime-Proxy-Token"))
+        assertEquals("/opaque/api/contents/Mi%20carpeta/cuaderno%20%231.ipynb",r.url.encodedPath)
+        assertThrows(RemoteProblem::class.java){p.request("/api/contents/../etc")}
+    }
+    @Test fun noExecutionWithoutARealChannel(){
+        val api=Api("")
+        val scope=kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        val j=Jupyter(api,scope){_,_->fail("Unexpected event")}
+        try{
+            assertFalse(j.connected)
+            assertThrows(RemoteProblem::class.java){j.run("print(1)")}
+            assertEquals(0,api.http.dispatcher.runningCallsCount())
+        }finally{j.detach();api.close()}
+    }
 }

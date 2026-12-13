@@ -18,6 +18,7 @@ internal class Jupyter(private val api:Api,private val owner:CoroutineScope,priv
     private var pending=""
     private var completing=""
     private var ready=false
+    private var awaitingRestart=false
     private var reply=false
     private var idle=false
     private var failed=false
@@ -31,6 +32,15 @@ internal class Jupyter(private val api:Api,private val owner:CoroutineScope,priv
         machine=name;kernel=k
         listen(p)
     }
+    suspend fun resumeKnown(name:String,previous:String) {
+        if(kernel.isNotEmpty()||!previous.matches(Regex("[a-zA-Z0-9_-]+")))
+            throw RemoteProblem("No se puede recuperar este kernel.")
+        val p=api.proxy(name)
+        val state=api.remote(p,"api/kernels/"+previous)
+        if(state.getString("id")!=previous)throw RemoteProblem("El kernel ya no está activo.")
+        machine=name;kernel=previous
+        listen(p)
+    }
     suspend fun reconnect(){
         if(kernel.isEmpty())throw RemoteProblem("Elige una máquina de Google.")
         val p=api.proxy(machine)
@@ -39,6 +49,7 @@ internal class Jupyter(private val api:Api,private val owner:CoroutineScope,priv
         listen(p)
     }
     private fun listen(p:Proxy){
+        pending="";completing="";awaitingRestart=false
         val tag=++generation
         channel?.cancel();ready=false;renew?.cancel();link=p
         val base=p.request("api/kernels/"+kernel+"/channels").build()
@@ -50,7 +61,7 @@ internal class Jupyter(private val api:Api,private val owner:CoroutineScope,priv
                 renew=owner.launch{
                     val wait=((p.until.epochSecond-Instant.now().epochSecond)-90).coerceAtLeast(10)
                     delay(wait*1000)
-                    try{link=api.proxy(machine)}catch(e:Exception){if(e !is CancellationException)event("renew",JSONObject())}
+                    try{val newLink=api.proxy(machine);if(tag==generation)link=newLink}catch(e:Exception){if(e !is CancellationException)event("renew",JSONObject())}
                 }
             }
             override fun onMessage(ws:WebSocket,text:String){
@@ -90,7 +101,7 @@ internal class Jupyter(private val api:Api,private val owner:CoroutineScope,priv
         val mid=obj.optJSONObject("parent_header")?.optString("msg_id")?:return
         val type=obj.optJSONObject("header")?.optString("msg_type")?:return
         val c=obj.optJSONObject("content")?:return
-        if(mid.isBlank())return
+        if(mid.isBlank()||awaitingRestart)return
         if(mid==completing&&type=="complete_reply"){completing="";event(type,c);return}
         if(mid!=pending)return
         when(type){
@@ -109,8 +120,11 @@ internal class Jupyter(private val api:Api,private val owner:CoroutineScope,priv
     }
     suspend fun interrupt(){if(pending.isNotEmpty())api.remote(fresh(),"api/kernels/"+kernel+"/interrupt","POST")}
     suspend fun restart(){
-        api.remote(fresh(),"api/kernels/"+kernel+"/restart","POST")
-        pending="";completing="";reconnect()
+        awaitingRestart=true
+        try{api.remote(fresh(),"api/kernels/"+kernel+"/restart","POST")}
+        catch(e:Exception){lost(0);throw e}
+        detach()
+        try{reconnect()}catch(e:Exception){lost(0);throw e}
     }
     suspend fun closeKernel(){
         if(kernel.isNotEmpty())api.remote(fresh(),"api/kernels/"+kernel,"DELETE")

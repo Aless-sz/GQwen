@@ -218,6 +218,7 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
     fun release(m:Machine)=task("Liberando la máquina…"){
         if(!mayRelease(m)||running>=0)throw RemoteProblem("Esta sesión no fue creada aquí o sigue en ejecución.")
         google().release(m.name);created.remove(m.name)
+        if(prefs.getString("previousMachine",null)==m.name)forget()
         if(jp?.machine==m.name){
             jp?.detach();jp=Jupyter(google(),viewModelScope,::event);activeKernel=false;live=false;remote=null;dir=""
         }
@@ -229,18 +230,27 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
         created.add(name);account=google().account()
         status="Entorno creado. Selecciónalo para iniciar Jupyter."
     }
+    fun recoverable(m:Machine):Boolean = !activeKernel&&prefs.getString("previousMachine",null)==m.name&&prefs.contains("previousKernel")
+    private fun forget(){
+        prefs.edit().remove("previousMachine").remove("previousKernel").apply()
+    }
+    fun recover(m:Machine)=task("Comprobando el kernel anterior…"){
+        val c=jp?:throw RemoteProblem("Falta acceder a Google.")
+        if(!recoverable(m)||account?.machines?.contains(m)!=true)throw RemoteProblem("Vuelve a consultar las sesiones.")
+        c.resumeKnown(m.name,prefs.getString("previousKernel","").orEmpty());activeKernel=true
+    }
     fun start(m:Machine)=task("Abriendo el kernel…"){
         val c=jp?:throw RemoteProblem("Falta acceder a Google.")
         c.begin(m.name);activeKernel=true
     }
-    fun reconnect()=task("Reconectando…"){live=false;jp?.reconnect()}
+    fun reconnect()=task("Reconectando…"){jp?.reconnect();live=false}
     fun stop()=task("Solicitando interrupción…"){seq.clear();channel().interrupt()}
     fun restart()=task("Reiniciando kernel…"){
         seq.clear()
         channel().restart();running=-1;live=false
     }
     fun end()=task("Cerrando kernel…"){
-        jp?.closeKernel();activeKernel=false;live=false;remote=null;dir="";running=-1;seq.clear()
+        jp?.closeKernel();forget();activeKernel=false;live=false;remote=null;dir="";running=-1;seq.clear()
         status="Kernel cerrado. La máquina puede seguir activa."
     }
     fun browse(folder:String)=task("Consultando archivos…"){
@@ -283,7 +293,10 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
     }
     private fun event(kind:String,c:JSONObject){
         when(kind){
-            "open"->{live=true;activeKernel=true;status="Canal Jupyter abierto";sheet=""}
+            "open"->{
+                live=true;activeKernel=true;status="Canal Jupyter abierto";sheet=""
+                jp?.let{prefs.edit().putString("previousMachine",it.machine).putString("previousKernel",it.kernel).apply()}
+            }
             "lost"->{live=false;running=-1;seq.clear();status="Se perdió el canal. El código podría seguir en ejecución. No se reenviará."}
             "renew"->status="Renueva el acceso para mantener la conexión."
             "error_end"->{running=-1;seq.clear();status="El kernel devolvió un error. Se detuvo la cola.";flush()}

@@ -53,8 +53,11 @@ print('Prueba de ejecución:', 347 * 29)"""
         l.account?.let{a->
             Note("Plan "+a.tier+" · "+a.machines.size+" entornos visibles")
             a.machines.forEach{m->
+                if(l.recoverable(m))Entry("Recuperar mi kernel · "+m.label,!l.working){
+                    l.confirm("Se intentará recuperar el último kernel de Cuaderno en esta cuenta sin repetir código. Las salidas generadas durante la desconexión pueden faltar."){l.recover(m)}
+                }
                 Entry(m.label+" · "+m.name.substringAfter('/').takeLast(12),!l.working&&!l.activeKernel){
-                    l.confirm("¿Abrir un kernel de Python en este entorno de Google? Puede consumir cuota y memoria. Usa solo una sesión de pruebas."){l.start(m)}
+                    l.confirm("¿Abrir un kernel de Python en este entorno de Google? Puede consumir cuota y memoria. Para no interferir con otros trabajos, usa una sesión de pruebas."){l.start(m)}
                 }
                 if(l.mayRelease(m))Entry("Liberar esta máquina",!l.working&&l.running<0){
                     l.confirm("Se perderán el estado y los archivos temporales de este entorno. Comprueba primero las copias en Drive."){l.release(m)}
@@ -199,7 +202,7 @@ print('Prueba de ejecución:', 347 * 29)"""
                             Entry("Ajustar líneas · "+if(l.wrap)"Sí" else "No"){l.wrap=!l.wrap;l.prefs.edit().putBoolean("wrap",l.wrap).apply()}
                             Entry("Numerar sin ajuste · "+if(l.numbers)"Sí" else "No"){l.numbers=!l.numbers;l.prefs.edit().putBoolean("lines",l.numbers).apply()}
                             Note("Los ajustes del sitio, suscripciones y funciones avanzadas se administran en Google.")
-                            Link("https://colab.research.google.com/","Abrir configuración en Colab web ↗")
+                            Link("https://colab.research.google.com/","Abrir Colab web ↗")
                         }
                         "Sugerencias"->l.matches.forEach{match->Entry(match){l.applySuggestion(match)}}
                         "Privacidad y secretos"->{
