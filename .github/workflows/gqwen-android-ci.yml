@@ -45,3 +45,39 @@ jobs:
           readelf -h "$so" | grep AArch64
           readelf -Wl "$so" | gawk '/ LOAD / { n++; if(strtonum($NF)<16384) exit 1 } END { if(!n) exit 1 }'
           sha256sum "$so"
+      - name: Verify core and assemble test-signed APK
+        working-directory: Android/GQwen
+        run: |
+          mkdir -p build/test
+          javac -encoding UTF-8 --release 11 -d build/test src/com/alesssz/gqwen/{ModelFiles,Core}.java tests/CoreTest.java
+          java -cp build/test com.alesssz.gqwen.CoreTest
+          bash build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: GQwen-arm64
+          path: |
+            Android/GQwen/build/GQwen*.apk
+            Android/GQwen/build/GQwen*.sha256
+          if-no-files-found: error
+          retention-days: 14
+  android-ui:
+    if: github.ref == 'refs/heads/gqwen-dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Assemble the same UI without the ARM-only library
+        working-directory: Android/GQwen
+        run: bash build.sh --ui-test
+      - name: Test on a fresh Android 15 x86_64 emulator
+        working-directory: Android/GQwen
+        run: bash tests/emulator.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: GQwen-screens
+          path: Android/GQwen/build/screens/*.png
+          if-no-files-found: warn
+          retention-days: 14
