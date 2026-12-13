@@ -23,7 +23,7 @@ abstract class Workspace extends Chat {
     private TextView progress;
 
     void initialize(Bundle state) {
-        files=new ModelFiles(getFilesDir());
+        files=new Library(this);
         auth=new Auth(this);
         vault=new Vault(getNoBackupFilesDir());
         io.execute(()->{
@@ -56,7 +56,7 @@ abstract class Workspace extends Chat {
     void picker(int request) {
         if(importing.get()) {notice("Hay una importación en curso.");return;}
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("*/*");
+        i.addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION); i.setType("*/*");
         if(request==DOCUMENT) i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/*","application/json","application/x-python-code","application/csv","application/xml"});
         try { startActivityForResult(i,request); }
         catch(ActivityNotFoundException e) {notice("No se encontró el selector de documentos.");}
@@ -84,48 +84,147 @@ abstract class Workspace extends Chat {
             });
             return;
         }
-        if((code!=BASE && code!=ADAPTER)|| !importing.compareAndSet(false,true))return;
+        if(code==BASE||code==ADAPTER||code==IMPORT||code==LINK)
+            install(u,code==BASE?1:code==ADAPTER?2:0,code==LINK,null);
+    }
+    static final int IMPORT=18,LINK=19;
+    void install(Uri uri,int kind,boolean link,String[] hub){
+        if(!importing.compareAndSet(false,true)){notice("Ya hay una importación en curso.");return;}
         cancel=false;
-        LinearLayout d=dialog("Verificar archivo");
-        progress=text(d,"Preparando la copia local…",14,muted);
-        space(d,16); add(d,new ProgressBar(this, null,android.R.attr.progressBarStyleHorizontal));
-        ((ProgressBar)d.getChildAt(d.getChildCount()-1)).setIndeterminate(true);
-        space(d,18);add(d,button("Cancelar",false,this::pop));
+        LinearLayout d=dialog(hub==null?"Verificar archivo":"Descargar GGUF");
+        progress=text(d,"Leyendo y calculando la huella SHA-256…",14,muted);
+        space(d,16);ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setIndeterminate(true);add(d,bar);
+        space(d,14);add(d,button("Cancelar",false,this::pop));
         Layer screen=layers.peek();screen.onDismiss=()->cancel=true;
         worker.execute(()->{
-            String msg;
-            try (InputStream in=getContentResolver().openInputStream(u)) {
-                String hash=files.install(in,code==ADAPTER,()->cancel,mb->runOnUiThread(()->{
-                    if(screen==layers.peek())progress.setText("Verificando SHA-256 · "+mb+" MiB");
-                }));
-                msg="Archivo verificado · "+hash.substring(0,12);
-            } catch(InterruptedIOException e) {msg="Copia cancelada";}
-            catch(Exception e) {msg=e.getClass()==IOException.class && e.getMessage()!=null && e.getMessage().startsWith("La huella")?
-                e.getMessage():"No se pudo importar. Revisa el archivo y el espacio disponible.";}
-            String result=msg;
-            importing.set(false);
+            String result;boolean success=false;
+            try(InputStream net=hub==null?null:Hub.download(hub[0],hub[1],hub[2])){
+                result=files.install(uri,net,hub==null?"":hub[3],kind,link,()->cancel,mb->runOnUiThread(()->{
+                    if(layers.peek()==screen)progress.setText((hub==null?"Verificando":"Descargando")+" · "+mb+" MiB");
+                }));success=true;
+            }catch(InterruptedIOException e){result=cancel?"Importación cancelada":"Se agotó el tiempo de lectura. Revisa la conexión.";}
+            catch(Exception e){result=e.getClass()==IOException.class&&e.getMessage()!=null&&!e.getMessage().contains("://")?e.getMessage():"No se pudo leer el archivo. Comprueba la red, el permiso y el espacio libre.";}
+            final String msg=result;final boolean ok=success;
             runOnUiThread(()->{
-                if (isDestroyed()) return;
-                if(screen==layers.peek()) { pop(); if(!layers.isEmpty())pop(); models(); }
-                event(result);buildHome();
+                importing.set(false);if(isDestroyed())return;
+                if(layers.peek()==screen){pop();if(ok){
+                    while(!layers.isEmpty()&&layers.peek()!=chatLayer)pop();
+                    buildHome();refreshModel();models();
+                }else{LinearLayout err=dialog("No se importó");text(err,msg,16,fg);closeButton(err);}}
+                event(msg);
             });
         });
     }
     @Override void models() {
-        LinearLayout l=page("Modelos");
-        title(l,"Motor local",20);space(l,8);
-        text(l,"CPU · ARM64 · llama.cpp",14,muted);space(l,18);
-        option(l,files.ready(false)?"check":"file",BLUE,1,"Gemma 4 E4B",files.ready(false)?"Base verificada":"Importar GGUF Q4_K_M · 4,64 GiB",()->picker(BASE));
-        option(l,files.ready(true)?"check":"add",GREEN,0,"GQwen LoRA",files.ready(true)?"Adaptador verificado":"Importar adaptador v0.3 · 33,3 MiB",()->picker(ADAPTER));
-        space(l,8);text(l,"Solo se admiten los dos archivos de referencia. Se verifica la huella SHA-256 antes de guardar una copia privada. Tus originales se conservan.",14,muted);
-        space(l,18);add(l,button("Cómo importar",false,()->{
-            LinearLayout d=dialog("Importar desde Archivos");
-            text(d,"1. Elige gemma-4-E4B-it-Q4_K_M.gguf en la fila de Gemma. Deja al menos 5 GiB de almacenamiento libre.\n\n2. Para activar tu adaptador, elige GQwen-v0.3-LoRA.gguf en la segunda fila.\n\n3. Espera la verificación de cada archivo con la app abierta. Si usas Drive, puede necesitar internet.",14,muted);
-            space(d,15);add(d,button("Ver base en Hugging Face",false,()->external(Core.BASE_URL)));closeButton(d);
+        if(running()){notice("Detén la respuesta antes de cambiar de modelo.");return;}
+        LinearLayout l=page("Mis modelos");
+        option(l,"add",BLUE,1,"Importar GGUF","Modelo o LoRA desde Archivos",this::importOptions);
+        option(l,"globe",YELLOW,2,"Hugging Face","Descargar de un repositorio público",this::hubPage);
+        ArrayList<JSONObject> all=files.entries();
+        heading(l,"Modelos locales");
+        if(all.isEmpty())text(l,"Elige un GGUF de texto de confianza. Qwen, Llama, Gemma, Mistral y DeepSeek dependen de la arquitectura admitida por llama.cpp.",15,muted);
+        for(boolean adapter:new boolean[]{false,true}){
+            if(adapter)heading(l,"Adaptadores opcionales");
+            for(JSONObject o:all)if(o.optBoolean("adapter")==adapter) {
+                boolean active=files.index.getString("active","").equals(o.optString("id"));
+                option(l,active?"check":"models",active?GREEN:BLUE,1,o.optString("name"),
+                    (active?"Activo · ":"")+o.optString("arch")+" · "+o.optString("quant")+" · "+Library.human(o.optLong("bytes")),()->detail(o));
+            }
+        }
+        text(l,"No necesitas un LoRA. Si lo importas, actívalo en los ajustes de su modelo base.",14,muted);
+        space(l,20);add(l,button("Referencias oficiales de GQwen",false,()->{
+            LinearLayout c=dialog("GQwen · Referencias");
+            text(c,"Solo estas dos opciones exigen la huella oficial. Para otros modelos usa Importar GGUF.",14,muted);space(c,15);
+            add(c,button("Base Gemma 4 E4B",false,()->picker(BASE)));space(c,8);
+            add(c,button("LoRA GQwen v0.3",false,()->picker(ADAPTER)));space(c,8);
+            add(c,button("Ver base original ↗",false,()->external(Core.BASE_URL)));closeButton(c);
         }));
-        heading(l,"Antes de empezar");
-        text(l,"El motor de texto es experimental. El adaptador personaliza la base. Los módulos híbridos del laboratorio todavía no están incluidos.",14,muted);
-        space(l,15);add(l,button("Revisar el dispositivo",false,this::device));
+        space(l,10);add(l,button("Estado del dispositivo",false,this::device));
+    }
+    void importOptions(){
+        LinearLayout l=dialog("Importar GGUF");
+        text(l,"Se revisan la estructura, los metadatos y la huella del archivo. Solo el motor puede confirmar si funciona. Elige archivos de confianza.",14,muted);
+        space(l,18);option(l,"file",GREEN,0,"Vincular sin copiar","Almacenamiento interno. Se vuelve a comprobar antes de usar.",()->{pop();picker(LINK);});
+        option(l,"copy",BLUE,1,"Copia privada","Desde Descargas, Drive u otro proveedor. El original se conserva.",()->{pop();picker(IMPORT);});
+        closeButton(l);
+    }
+    void closeLibrary(){
+        while(!layers.isEmpty()&&layers.peek()!=chatLayer)pop();
+        buildHome();refreshModel();if(chatLayer==null)openChat(draft,-1);
+    }
+    void detail(JSONObject o){
+        boolean adapter=o.optBoolean("adapter");String id=o.optString("id");
+        LinearLayout l=page(adapter?"Adaptador":"Configurar modelo");
+        title(l,o.optString("name"),21);space(l,8);
+        text(l,"GGUF v"+o.optInt("version")+" · "+o.optString("arch")+" · "+o.optString("quant")+" · "+Library.human(o.optLong("bytes"))+"\n"+o.optInt("tensors")+" tensores · "+(o.optString("uri").isEmpty()?"Copia privada":"Vinculado")+"\n"+(o.optBoolean("official")?"Referencia verificada":"Archivo externo"),14,muted);
+        if(!adapter){
+            ActivityManager.MemoryInfo mem=new ActivityManager.MemoryInfo();getSystemService(ActivityManager.class).getMemoryInfo(mem);
+            space(l,16);long ram=Library.estimate(o);
+            text(l,"RAM estimada "+Library.human(ram)+" · Libre "+Library.human(mem.availMem),16,accent);
+            text(l,"Estimación de pesos, caché y trabajo. El uso real depende del modelo.",13,muted);
+            space(l,12);add(l,button("Usar en el chat",true,()->{files.select(id);closeLibrary();}));
+            heading(l,"Contexto · "+o.optInt("ctx")+" tokens");
+            int max=o.optInt("train");
+            LinearLayout row=row();add(l,row);
+            for(int n:new int[]{1024,2048,4096,8192})if(max<=0||n<=max){
+                TextView b=button((n/1024)+"K",n==o.optInt("ctx"),()->change(o,"ctx",n));pad(b,2,4);add(row,b,0,WRAP,1);
+            }
+            heading(l,"Hilos de CPU");
+            LinearLayout cpu=row();add(l,cpu);
+            for(int n:new int[]{1,2,4,6})add(cpu,button(""+n,n==o.optInt("threads"),()->change(o,"threads",n)),0,WRAP,1);
+            heading(l,"Plantilla de chat");
+            add(l,button(Library.FORMATS[o.optInt("style")]+"  ⌄",false,()->{
+                LinearLayout d=dialog("Formato de conversación");
+                for(int i=0;i<Library.FORMATS.length;i++){int ix=i;space(d,5);add(d,button(Library.FORMATS[i],i==o.optInt("style"),()->{pop();change(o,"style",ix);}));}closeButton(d);
+            }));
+            heading(l,"Adaptador LoRA");
+            add(l,button("Sin adaptador",o.optString("lora").isEmpty(),()->change(o,"lora","")));
+            for(JSONObject a:files.entries())if(a.optBoolean("adapter")&&a.optString("arch").equals(o.optString("arch"))&&(!a.optBoolean("official")||o.optBoolean("official"))){
+                String key=a.optString("id");space(l,7);
+                add(l,button(a.optString("name"),key.equals(o.optString("lora")),()->change(o,"lora",key)));
+            }
+            text(l,"La arquitectura debe coincidir. El motor comprueba las dimensiones al cargar.",13,muted);
+        }
+        heading(l,"SHA-256");text(l,id,13,muted).setTextIsSelectable(true);space(l,17);
+        add(l,button("Quitar de la biblioteca",false,()->confirm("¿Quitar archivo?",o.optString("uri").isEmpty()?"Se eliminará solo la copia privada.":"Se quitará el vínculo y se conservará el original.","Quitar",()->{
+            try{files.remove(o);pop();pop();refreshModel();buildHome();models();}
+            catch(Exception e){notice("No se pudo quitar el archivo.");}
+        })));
+    }
+    void change(JSONObject o,String k,Object v){files.update(Library.set(o,k,v));pop();detail(o);refreshModel();}
+    void hubPage(){
+        LinearLayout l=page("Hugging Face");Layer here=layers.peek();
+        text(l,"Repositorio público",16,fg);space(l,9);
+        EditText e=add(l,input("autor/repositorio",180,false));e.setText(Hub.EXAMPLE);space(l,10);
+        TextView go=add(l,button("Consultar archivos",true,()->{}));
+        space(l,10);text(l,"Se consulta Hugging Face al pulsar. Revisa la licencia, la procedencia y el tamaño antes de descargar. El archivo se verifica con el SHA-256 publicado.",14,muted);
+        LinearLayout rows=column();add(l,rows);go.setOnClickListener(v->{
+            String name=e.getText().toString().trim();hideKeyboard();rows.removeAllViews();go.setEnabled(false);go.setText("Consultando…");
+            worker.execute(()->{
+                JSONObject data;try{data=Hub.repo(name);}catch(Exception ex){data=null;}
+                JSONObject root=data;
+                runOnUiThread(()->{
+                    if(isDestroyed()||!layers.contains(here))return;
+                    go.setEnabled(true);go.setText("Consultar archivos");
+                    JSONArray fs=root==null?null:root.optJSONArray("siblings");
+                    if(fs==null){text(rows,"No se pudo consultar. Comprueba la conexión o el nombre del repositorio público.",15,muted);return;}
+                    int n=0;
+                    for(int i=0;i<fs.length()&&n<100;i++){
+                        JSONObject f=fs.optJSONObject(i);if(f==null)continue;
+                        String path=f.optString("rfilename");JSONObject lfs=f.optJSONObject("lfs");
+                        if(!path.toLowerCase(Locale.ROOT).endsWith(".gguf")||lfs==null)continue;
+                        String sha=lfs.optString("sha256");if(!sha.matches("[a-f0-9]{64}"))continue;
+                        long bytes=lfs.optLong("size");n++;
+                        option(rows,"file",BLUE,1,path,Library.human(bytes),()->confirm("Descargar GGUF",path+"\n"+Library.human(bytes)+" · Se usará tu conexión y almacenamiento.","Descargar",()->{
+                            if(bytes+160*Core.MB>getFilesDir().getUsableSpace()){notice("No hay suficiente espacio.");return;}
+                            install(null,0,false,new String[]{name,root.optString("sha"),path,sha});
+                        }));
+                    }
+                    if(n==0)text(rows,"Sin archivos GGUF con SHA-256 publicado.",14,muted);
+                    space(rows,12);add(rows,button("Ver licencia en el repositorio ↗",false,()->external("https://huggingface.co/"+name)));
+                });
+            });
+        });
     }
     void device() {
         LinearLayout l=page("Dispositivo");
@@ -136,6 +235,8 @@ abstract class Workspace extends Chat {
         heading(l,"Memoria disponible");
         text(l,String.format(Locale.US,"%.2f de %.2f GiB",m.availMem/(1024.0*Core.MB),m.totalMem/(1024.0*Core.MB)),19,accent);
         space(l,10);text(l,"El proceso del modelo se detiene si detecta un pico de 4992 MiB. Esta protección necesita validación en el teléfono.",14,muted);
+        heading(l,"Batería");BatteryManager bm=getSystemService(BatteryManager.class);
+        text(l,bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)+" %"+(bm.isCharging()?" · Cargando":""),16,fg);
         heading(l,"Estado térmico");
         int state=getSystemService(PowerManager.class).getCurrentThermalStatus();
         String[] levels={"Normal","Ligero","Moderado","Alto","Crítico","Emergencia","Apagado"};

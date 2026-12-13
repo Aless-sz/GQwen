@@ -19,7 +19,7 @@ public final class MainActivity extends Workspace {
         super.onCreate(state);
         initialize(state);
         buildHome();
-        if (state != null && state.getBoolean("chat")) openChat(draft, -1);
+        openChat(draft,-1);
         auth.handle(getIntent());
     }
     @Override protected void onNewIntent(Intent i) {
@@ -62,10 +62,10 @@ public final class MainActivity extends Workspace {
         heading.setSpan(new ForegroundColorSpan(accent),6,heading.length(),0);
         add(l,label(heading,23,fg,true));
         space(l,8);
-        text(l,files.ready(false)?(files.ready(true)?"Gemma 4 con tu adaptador local":"Gemma 4 en el dispositivo"):"Tus chats y notas se guardan en este dispositivo.",14,muted);
+        text(l,files.ready(false)?(files.label()+(files.ready(true)?" + LoRA":" · Local")):"Tus chats y notas se guardan en este dispositivo.",14,muted);
         space(l,22);
         LinearLayout chat=option(l,"chat",RED,0,"Chat local",files.ready(false)?"Conversar sin conexión":"Escribe o resuelve un cálculo",()->openChat(draft,-1));
-        LinearLayout models=option(l,"models",BLUE,1,"Modelos",files.ready(false)?"Ver archivos y memoria":"Importar el modelo y su adaptador",this::models);
+        LinearLayout models=option(l,"models",BLUE,1,"Modelos",files.ready(false)?"Ver archivos y memoria":"Gestiona tus archivos GGUF",this::models);
         space(l,14); title(l,"Herramientas",19); space(l,15);
         LinearLayout a=grid(l);
         tile(a,"globe",GREEN,0,"Buscar en la web","Consulta fuentes y usa el texto en el chat",false,this::search);
@@ -84,7 +84,7 @@ public final class MainActivity extends Workspace {
         appear(chat,0); appear(models,45); appear(a,85); appear(b,125); appear(c,165);
         if(!layers.isEmpty()) home.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
     }
-    void drawer() {
+    @Override void drawer() {
         ScrollView s=new ScrollView(this);
         GradientDrawable d=round(light?0xfff8f9ff:0xff1b1c1f,0,0);
         float corner=dp(22); d.setCornerRadii(new float[]{0,0,corner,corner,corner,corner,0,0});
@@ -102,6 +102,13 @@ public final class MainActivity extends Workspace {
         LinearLayout c=grid(l);
         tile(c,"user",BLUE,1,"Cuenta","Perfil personal",true,this::profile); space(c,12);
         tile(c,"shield",GREEN,0,"Privacidad","Datos y permisos",true,this::privacy);
+        heading(l,"Conversaciones");
+        add(l,button("Ver todas",false,this::history));space(l,10);
+        for(int i=chats.length()-1;i>=Math.max(0,chats.length()-7);i--){
+            JSONArray chain=chats.optJSONArray(i);int k=i;
+            if(chain!=null&&chain.length()>0)add(l,button(shorten(chain.optJSONObject(0).optString("q"),40),false,()->openChat("",k)));
+        }
+        space(l,8);add(l,button("Más herramientas",false,this::clearLayers));
         overlay(s,1); appear(a,60); appear(b,95); appear(c,130);
     }
     void segments(LinearLayout l,String[] choices,int selected,IntConsumer tap) {
@@ -119,7 +126,7 @@ public final class MainActivity extends Workspace {
     }
     void settings() {
         LinearLayout l=dialog("Configuración");
-        text(l,"GQwen 0.1.0",13,muted);
+        text(l,"GQwen 0.2.0",13,muted);
         heading(l,"Tema");
         segments(l,Core.THEMES,prefs.getInt("theme",0),i->{
             prefs.edit().putInt("theme",i).apply();

@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.alesssz.gqwen" android:versionCode="1" android:versionName="0.1.0">
+    package="com.alesssz.gqwen" android:versionCode="20" android:versionName="0.2.0">
     <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.INTERNET"/>
-    <application android:label="GQwen" android:icon="@drawable/ic_q" android:theme="@style/GQwen"
+    <application android:label="GQwen Local" android:icon="@drawable/ic_q" android:theme="@style/GQwen"
         android:allowBackup="false" android:usesCleartextTraffic="false"
         android:extractNativeLibs="false" android:hardwareAccelerated="true">
-        <activity android:name=".MainActivity" android:exported="true"
+        <activity android:name="com.alesssz.gqwen.MainActivity" android:exported="true"
             android:windowSoftInputMode="adjustResize" android:launchMode="singleTask"
             android:configChanges="uiMode|screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden">
             <intent-filter>
@@ -14,6 +14,6 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <service android:name=".InferenceService" android:exported="false" android:process=":inference" android:stopWithTask="true"/>
+        <service android:name="com.alesssz.gqwen.InferenceService" android:isolatedProcess="true" android:exported="false" android:process=":inference" android:stopWithTask="true"/>
     </application>
 </manifest>

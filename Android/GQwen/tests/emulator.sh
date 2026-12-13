@@ -4,7 +4,7 @@ export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/c
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
 sudo udevadm control --reload-rules
 sudo udevadm trigger --name-match=kvm
-image="system-images;android-34;default;x86_64"
+image="system-images;android-36;google_apis;x86_64"
 timeout 220 sdkmanager "$image" >/tmp/install.log || { tail -c 1024 /tmp/install.log; exit 2; }
 export ANDROID_USER_HOME="$HOME/.android"
 export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
@@ -13,7 +13,7 @@ mkdir -p "$ANDROID_AVD_HOME"
 echo no | timeout 50 avdmanager create avd -n phone --package "$image" --device pixel_6 --force -p "$ANDROID_AVD_HOME/phone.avd"
 test -f "$ANDROID_AVD_HOME/phone.avd/config.ini"
 if ! test -f "$ANDROID_AVD_HOME/phone.ini"; then
-  printf "avd.ini.encoding=UTF-8\\npath=%s/phone.avd\\ntarget=android-34\\n" "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/phone.ini"
+  printf "avd.ini.encoding=UTF-8\\npath=%s/phone.avd\\ntarget=android-36\\n" "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/phone.ini"
 fi
 emulator -list-avds | grep -w phone
 emulator -avd phone -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -no-metrics -memory 3050 -cores 2 > /tmp/phone.log 2>&1 &

@@ -53,8 +53,20 @@ final class Core {
         return context + "<|turn>user\n" + escape(request) + "<turn|>\n<|turn>model\n";
     }
 
+    static String wire(String[][] history,String q){
+        StringBuilder b=new StringBuilder();
+        for(int i=history.length-1;i>=Math.max(0,history.length-4);--i){
+            String t=escape(history[i][0])+'\0'+escape(history[i][1])+'\0';
+            if(b.length()+t.length()>3400)break;
+            b.insert(0,t);
+        }
+        return b+escape(q);
+    }
+
     static String visible(String raw) {
         int start;
+        if(raw.contains("</think>"))raw=raw.substring(raw.lastIndexOf("</think>")+8);
+        if(raw.contains("<think>"))raw=raw.substring(0,raw.indexOf("<think>"));
         while ((start = raw.indexOf("<|channel>")) >= 0) {
             int end = raw.indexOf("<channel|>", start);
             if (end < 0) return raw.substring(0, start).trim();
