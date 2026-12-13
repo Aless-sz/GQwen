@@ -39,7 +39,7 @@ abstract class Workspace extends Chat {
         });
     }
 
-    @Override void onSaveInstanceState(Bundle state) {
+    @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putBoolean("chat",chatLayer!=null);
     }
@@ -213,5 +213,5 @@ abstract class Workspace extends Chat {
             })));
         }
     }
-    @Override void onDestroy() {cancel=true;auth.clear();super.onDestroy();}
+    @Override protected void onDestroy() {cancel=true;auth.clear();super.onDestroy();}
 }

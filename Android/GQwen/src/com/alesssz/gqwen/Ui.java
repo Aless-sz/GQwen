@@ -134,7 +134,7 @@ abstract class Ui extends Activity {
     void hideKeyboard() { getSystemService(InputMethodManager.class).hideSoftInputFromWindow(window.getWindowToken(),0); }
     void notice(String s) { Toast.makeText(this,s,Toast.LENGTH_SHORT).show(); }
     void copy(String s) {
-        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("GQwen",s));
+        getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("GQwen",s));
         if(Build.VERSION.SDK_INT<33) notice("Copiado");
     }
     LinearLayout header(String name,boolean front,Runnable left,String right,String desc,Runnable fn) {
