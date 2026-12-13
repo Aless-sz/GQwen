@@ -1,0 +1,200 @@
+package com.alesssz.cuaderno.online
+
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.compose.animation.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.*
+
+private val lex=Regex("""#[^\n]*|"[^"\n]*"|'[^'\n]*'|\b(?:def|async|await|from|as|import|print|while|with|for|in|if|elif|else|return|True|False|None|try|except|class|yield|raise|pass|not|is|and|or|lambda|\d+)\b""")
+internal class PythonColors(private val light:Boolean):VisualTransformation {
+    override fun filter(text:AnnotatedString):TransformedText{
+        if(text.length>60000)return TransformedText(text,OffsetMapping.Identity)
+        val b=AnnotatedString.Builder(text)
+        for(hit in lex.findAll(text.text).take(4000)){
+            val c=when(hit.value.first()){
+                '#'->if(light)0xff66705d else 0xff9ab295
+                '"','\''->if(light)0xffb32e1b else 0xfff4a787
+                in '0'..'9'->if(light)0xff007145 else 0xff7bdec4
+                else->if(light)0xff5942ad else 0xffcbb0ff
+            }
+            b.addStyle(SpanStyle(color=Color(c)),hit.range.first,hit.range.last+1)
+        }
+        return TransformedText(b.toAnnotatedString(),OffsetMapping.Identity)
+    }
+}
+@Composable
+private fun Results(out:Out) {
+    if(out.text.isNotEmpty()){
+        SelectionContainer{
+            Text(out.text,Modifier.horizontalScroll(rememberScrollState()).padding(4.dp),
+                color=if(out.error)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                fontFamily=FontFamily.Monospace,fontSize=13.sp,lineHeight=18.sp)
+        }
+    }
+    if(out.image.isNotEmpty()){
+        val image by produceState<ImageBitmap?>(null,out.image){
+            value=withContext(Dispatchers.Default){runCatching{
+                val data=Base64.decode(out.image,Base64.DEFAULT)
+                val opt=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                BitmapFactory.decodeByteArray(data,0,data.size,opt)
+                require(opt.outHeight in 1..20000 && opt.outWidth in 1..20000)
+                opt.inJustDecodeBounds=false
+                while(opt.outHeight/opt.inSampleSize.coerceAtLeast(1)>1800||opt.outWidth/opt.inSampleSize.coerceAtLeast(1)>1800)opt.inSampleSize=opt.inSampleSize.coerceAtLeast(1)*2
+                BitmapFactory.decodeByteArray(data,0,data.size,opt)?.asImageBitmap()
+            }.getOrNull()}
+        }
+        image?.let{ Image(it,"Imagen de salida",Modifier.fillMaxWidth().heightIn(max=520.dp)) }
+    }
+}
+@Composable
+private fun Cell(lab:Lab,i:Int,light:Boolean){
+    val b=lab.book
+    val current=lab.selected==i
+    val source=remember(b,i,lab.version){b.source(i)}
+    val code=b.code(i)
+    val color=MaterialTheme.colorScheme
+    val edge by animateColorAsState(if(current)color.primary else color.outlineVariant,label="Borde")
+    var preview by remember(b,i){mutableStateOf(false)}
+    val lexer=remember(light){PythonColors(light)}
+    val style=TextStyle(fontFamily=if(code)FontFamily.Monospace else FontFamily.SansSerif,
+        color=color.onSurface,fontSize=lab.font.sp,lineHeight=(lab.font+7).sp)
+    Surface(shape=RoundedCornerShape(19.dp),color=color.surfaceContainer,
+        border=BorderStroke(1.dp,edge),modifier=Modifier.fillMaxWidth().animateContentSize()){
+        Column {
+            Row(Modifier.fillMaxWidth().padding(start=3.dp,end=2.dp),verticalAlignment=Alignment.CenterVertically){
+                if(code){
+                    IconButton(onClick={if(lab.running==i)lab.stop() else lab.run(listOf(i))},enabled=lab.running<0||lab.running==i){
+                        if(lab.running==i)Text("■",color=color.error)
+                        else Icon(Icons.Default.PlayArrow,"Ejecutar celda "+(i+1),Modifier.clip(CircleShape).background(color.primary).padding(3.dp).size(20.dp),tint=color.onPrimary)
+                    }
+                } else TextButton(onClick={preview=!preview}){Text(if(preview)"Editar" else "Vista")}
+                Text(if(code)"[ "+b.at(i).optInt("execution_count",-1).let{if(it<0)" " else it.toString()}+" ]" else "Texto",
+                    Modifier.weight(1f).clickable{lab.selected=i},fontFamily=FontFamily.Monospace,color=color.onSurfaceVariant,fontSize=13.sp,maxLines=1)
+                if(i>0)IconButton({lab.shift(i,-1)},enabled=lab.editable){Icon(Icons.Default.KeyboardArrowUp,"Subir celda")}
+                if(i+1<b.size)IconButton({lab.shift(i,1)},enabled=lab.editable){Icon(Icons.Default.KeyboardArrowDown,"Bajar celda")}
+                IconButton({lab.selected=i;lab.sheet="Celda"}){Icon(Icons.Default.MoreVert,"Opciones de celda "+(i+1))}
+            }
+            if(preview&&!code){
+                Column(Modifier.padding(horizontal=16.dp,vertical=10.dp).clickable{preview=false}){
+                    source.lines().take(400).forEach{line->
+                        val count = line.takeWhile{it=='#'}.length
+                        val heading=count in 1..6 && line.getOrNull(count)==' '
+                        Text(if(heading)line.drop(count+1) else line.removePrefix("- ").let{if(it==line)it else "• "+it},
+                            style=if(heading)MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }else {
+                Row(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,bottom=15.dp)){
+                    if(lab.numbers&&code&&!lab.wrap&&source.length<100000)
+                        Text((1..source.count{it=='\n'}+1).joinToString("\n"),style=style.copy(color=color.outline),modifier=Modifier.padding(end=12.dp))
+                    Box(Modifier.weight(1f).then(if(!lab.wrap)Modifier.horizontalScroll(rememberScrollState()) else Modifier)){
+                        BasicTextField(source,{lab.update(i,it)},readOnly=!lab.editable,
+                            modifier=Modifier.fillMaxWidth().widthIn(min=190.dp).heightIn(min=60.dp,max=430.dp)
+                                .onFocusChanged{if(it.isFocused)lab.selected=i}
+                                .semantics{contentDescription=(if(code)"Código " else "Texto ")+(i+1)},
+                            cursorBrush=SolidColor(color.primary),textStyle=style,
+                            visualTransformation=if(code)lexer else VisualTransformation.None,
+                            decorationBox={inner->
+                                Box{if(source.isEmpty())Text(if(code)"Escribe código Python…" else "Escribe texto o Markdown…",style=style.copy(color=color.outline));inner()}
+                            })
+                    }
+                }
+            }
+            val outs=remember(b,i,lab.version){if(code)b.out(i) else emptyList()}
+            if(outs.isNotEmpty()){
+                HorizontalDivider(color=color.outlineVariant)
+                Column(Modifier.fillMaxWidth().heightIn(max=520.dp).verticalScroll(rememberScrollState()).padding(10.dp)){
+                    outs.forEach{ Results(it) }
+                }
+            }
+        }
+    }
+}
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun NotebookScreen(lab:Lab,login:()->Unit){
+    val light=lab.theme==1||(lab.theme==0&&!isSystemInDarkTheme())
+    val black=lab.theme==3
+    val palette=if(light)lightColorScheme(primary=Color(0xff874e00),background=Color(0xfffaf9f7),surfaceContainer=Color.White)
+    else darkColorScheme(primary=Color(0xffffbe5e),onPrimary=Color(0xff392300),
+        background=if(black)Color.Black else Color(0xff121315),surface=if(black)Color.Black else Color(0xff191a1d),
+        surfaceContainer=if(black)Color(0xff080808) else Color(0xff202124),onSurface=Color(0xffe8eaed),outlineVariant=Color(0xff3b3d42))
+    MaterialTheme(colorScheme=palette){
+        val list=rememberLazyListState()
+        val focus=LocalFocusManager.current
+        LaunchedEffect(lab.scroll){if(lab.scroll>0&&lab.selected<lab.book.size)list.animateScrollToItem(lab.selected)}
+        Surface(color=palette.background,modifier=Modifier.fillMaxSize()){
+            Column(Modifier.safeDrawingPadding().imePadding()){
+                Row(Modifier.padding(horizontal=4.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+                    IconButton({lab.sheet="Menú"}){Icon(Icons.Default.Menu,"Menú")}
+                    Text("co",color=palette.primary,fontWeight=FontWeight.Black,fontSize=25.sp,letterSpacing=(-2).sp)
+                    Column(Modifier.weight(1f).clickable{lab.sheet="Cambiar nombre"}.padding(horizontal=10.dp)){
+                        Text(lab.title,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold)
+                        Text(lab.saving,fontSize=11.sp,color=palette.onSurfaceVariant,lineHeight=14.sp)
+                    }
+                    TextButton({lab.sheet="Conexión"}){
+                        Text(if(lab.live)"En línea" else "Conectar",color=if(lab.live&&!light)Color(0xff80d6aa) else palette.primary)
+                    }
+                    IconButton({lab.sheet="Configuración"}){Icon(Icons.Default.Settings,"Configuración")}
+                }
+                Row(Modifier.fillMaxWidth().background(palette.surfaceContainer).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){
+                    TextButton({lab.add("code")},enabled=lab.editable){Text("+ Código")}
+                    TextButton({lab.add("markdown")},enabled=lab.editable){Text("+ Texto")}
+                    TextButton({
+                        if(lab.running>=0)lab.stop()
+                        else if(!lab.live)lab.run(emptyList())
+                        else lab.confirm("¿Ejecutar todas las celdas de código en Google? Revisa el cuaderno antes de continuar."){lab.run((0 until lab.book.size).toList())}
+                    }){Text(if(lab.running<0)"▶ Todo" else "■ Detener")}
+                    IconButton({lab.step(true)},enabled=lab.editable){Text("↶",fontSize=24.sp,modifier=Modifier.semantics{contentDescription="Deshacer"})}
+                    IconButton({lab.step(false)},enabled=lab.editable){Text("↷",fontSize=24.sp,modifier=Modifier.semantics{contentDescription="Rehacer"})}
+                    IconButton({lab.sheet="Buscar y reemplazar"}){Icon(Icons.Default.Search,"Buscar")}
+                }
+                if(lab.working||lab.running>=0)LinearProgressIndicator(Modifier.fillMaxWidth())
+                LazyColumn(state=list,modifier=Modifier.weight(1f),contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                    val count=lab.version.let{lab.book.size}
+                    items(count){i->Cell(lab,i,light)}
+                    item {
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){
+                            OutlinedButton({lab.sheet="Insertar"},enabled=lab.editable){Text("Insertar celda")}
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(start=14.dp,end=5.dp),verticalAlignment=Alignment.CenterVertically){
+                    Text(lab.status,Modifier.weight(1f).clickable{lab.sheet="Conexión"},maxLines=2,overflow=TextOverflow.Ellipsis,
+                        fontSize=12.sp,lineHeight=16.sp,color=palette.onSurfaceVariant)
+                    IconButton({lab.sheet="Google Drive"}){Icon(Icons.Default.List,"Archivos de Drive")}
+                    IconButton({lab.sheet="Entorno"}){Icon(Icons.Default.MoreVert,"Entorno")}
+                }
+            }
+        }
+        Panels(lab,login)
+        if(lab.question.isNotEmpty()){
+            AlertDialog(onDismissRequest={lab.closeQuestion(false)},title={Text("Confirmar")},text={Text(lab.question)},
+                confirmButton={TextButton({lab.closeQuestion(true)}){Text("Continuar")}},
+                dismissButton={TextButton({lab.closeQuestion(false)}){Text("Cancelar")}})
+        }
+        LaunchedEffect(lab.sheet){if(lab.sheet.isNotEmpty())focus.clearFocus()}
+    }
+}

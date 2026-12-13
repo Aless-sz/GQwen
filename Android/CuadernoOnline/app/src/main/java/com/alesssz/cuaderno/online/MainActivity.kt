@@ -2,6 +2,7 @@ package com.alesssz.cuaderno.online
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.viewModels
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
@@ -17,7 +18,10 @@ import com.google.android.gms.common.api.ApiException
 
 class MainActivity : ComponentActivity() {
     private var pending = false
-    private var status by mutableStateOf("Sin sesión")
+    private val lab by viewModels<Lab>()
+    private var status:String
+        get()=lab.status
+        set(v){ lab.status=v }
     private val authorization by lazy { Identity.getAuthorizationClient(this) }
     private val consent = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         pending = false
@@ -39,6 +43,7 @@ class MainActivity : ComponentActivity() {
                 pending = false
                 try {
                     if(r.hasResolution()) {
+                        pending=true
                         consent.launch(IntentSenderRequest.Builder(requireNotNull(r.pendingIntent)).build())
                     } else token(r)
                 } catch(e:Exception){failure(e)}
@@ -46,19 +51,13 @@ class MainActivity : ComponentActivity() {
         } catch(e:Exception){failure(e)}
     }
     private fun token(result:AuthorizationResult) {
-        status = if(result.accessToken.isNullOrBlank()) "Sin autorización" else "Google autorizó la solicitud. Falta verificar Colab."
+        val value=result.accessToken
+        if(value.isNullOrBlank()) status="Sin autorización" else lab.authorized(value)
     }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
         enableEdgeToEdge()
-        setContent { MaterialTheme(colorScheme=darkColorScheme()) {
-            Surface(modifier=Modifier.fillMaxSize()) {
-                Column(Modifier.safeDrawingPadding().padding(20.dp)) {
-                    Text("Cuaderno Online",style=MaterialTheme.typography.headlineMedium)
-                    Text(status,Modifier.padding(vertical=16.dp))
-                    Button(onClick=::login) { Text("Continuar con Google") }
-                }
-            }
-        } }
+        setContent { NotebookScreen(lab,::login) }
     }
+    override fun onStop(){lab.flush();super.onStop()}
 }
