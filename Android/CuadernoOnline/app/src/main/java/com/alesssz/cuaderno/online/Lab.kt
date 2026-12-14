@@ -66,7 +66,7 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
             val bytes=requireNotNull(signatures?.firstOrNull()).toByteArray()
             java.security.MessageDigest.getInstance("SHA-1").digest(bytes).joinToString(":"){v->"%02X".format(v.toInt() and 255)}
         }.getOrDefault("No disponible")
-        return "Cuaderno Online 0.2.2\n"+app.packageName+"\nSHA-1\n"+cert
+        return "Cuaderno Online 0.2.3\n"+app.packageName+"\nSHA-1\n"+cert
     }
     var mountedNotice by mutableStateOf("")
     var matches by mutableStateOf<List<String>>(emptyList())
