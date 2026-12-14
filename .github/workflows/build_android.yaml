@@ -2,7 +2,7 @@ name: Gallery Android experimental CI
 on:
   workflow_dispatch:
   push:
-    branches: ["gqwen-android"]
+    branches: ["gqwen-android", "gqwen-android-gguf-chat"]
     paths:
       - "Android/**"
       - ".github/workflows/build_android.yaml"
