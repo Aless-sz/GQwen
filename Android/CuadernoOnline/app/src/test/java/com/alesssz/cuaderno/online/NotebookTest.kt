@@ -47,6 +47,14 @@ class NotebookTest {
         assertEquals("aaa",b.out(0).single().text)
         b.append(0,"clear_output",JSONObject());assertTrue(b.out(0).isEmpty())
     }
+    @Test fun copyStoredOutput(){
+        val b=Book.blank()
+        repeat(3){b.append(0,"stream",JSONObject().put("text","abc"))}
+        b.append(0,"error",JSONObject().put("traceback",JSONArray().put("line 1").put("line 2")))
+        assertEquals("abcabcabcline 1\nline 2\n",b.outputText(0))
+        b.clear(0)
+        assertEquals("",b.outputText(0))
+    }
     @Test fun independentCredentials() {
         val p=Proxy.from(JSONObject().put("url","https://example.org/opaque/").put("token","test-only").put("expireTime","2030-01-01T00:00:00Z"))
         val r=p.request("api/contents/Mi carpeta/cuaderno #1.ipynb").build()
