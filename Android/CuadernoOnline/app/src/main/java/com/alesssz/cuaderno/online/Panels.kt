@@ -51,7 +51,7 @@ print('Prueba de ejecución:', 347 * 29)"""
     }else{
         Entry("Actualizar sesiones y permisos",free){l.refresh()}
         if(l.activeKernel){
-            Entry("Reconectar con el kernel",!l.working&&l.running<0){l.reconnect()}
+            Entry(if(l.reconnecting)"Reconectando…" else "Reconectar con el kernel",!l.working&&!l.live&&!l.reconnecting){l.reconnect()}
             Entry("Gestionar kernel y archivos"){l.sheet="Entorno"}
         }
         l.account?.let{a->
