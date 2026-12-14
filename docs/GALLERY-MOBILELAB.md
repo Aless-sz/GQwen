@@ -11,3 +11,6 @@ Se conserva main (Gallery original), app-gqwen (0.2.0) y todos los respaldos. Es
  
 ## Siguiente puerta
 Comprobar CI, resolver fallos sin eliminar funciones, revisar manifiesto combinado y firma, probar UI real (incluido diagnóstico), luego sonda física ARM64 con consentimiento. No integrar aún llama.cpp/Gemma/LoRA/LearningCore, no cargar pesos. Límite neuronal laboratorio 5088 MiB; objetivo total 3072 MiB aspiracional. F1/F2/G CPU x86 verificados en laboratorio, no Android. No gastos, sin root, sin cambios de pesos, sin promoción. 
+
+## 2026-12-14 — CI verificada
+[Run 49220568318](https://github.com/Aless-sz/GQwen/actions/runs/49220568318), commit `a1e862a2b4c1b1bdf006df7df4514b3cfdab4d1c`: completed/success. Gradle `assembleDebug` y `testDebugUnitTest`: BUILD SUCCESSFUL (5m 53s). SHA256 generado y [artefacto debug](https://github.com/Aless-sz/GQwen/actions/runs/49220568318/artifacts/16721481595) subido, ZIP 178732464 bytes; digest ZIP informado por GitHub `64efa822932ac29761591a63d9277773cfbc3569ccef3d9baad5155d77fced6f`, expira 2026-12-21. No inspeccionados APK interno, firma, manifiesto combinado ni número de pruebas. Sin validación visual/física, sin inferencia GPU/NPU. No distribución estable. Próxima puerta: auditoría binaria y privacidad, UI, dispositivo ARM64. Memoria técnica v7.136.
