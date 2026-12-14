@@ -1566,6 +1566,15 @@ constructor(
     cleanupDeletedSpeechModel(model)
   }
 
+  /** Admission is on Main, with no suspension before taking the pilot gate. */
+  fun tryBeginGgufPilot(): Boolean {
+    if (pendingCleanups.isNotEmpty() ||
+        (getAllModels() + uiState.value.supplementaryModels).any { it.instance != null || it.initializing }) {
+      return false
+    }
+    return com.google.ai.edge.gallery.ui.home.GgufPilotGate.acquire()
+  }
+
   fun initializeModel(
     context: Context,
     task: Task,
@@ -1575,6 +1584,10 @@ constructor(
     onError: (String) -> Unit = {},
   ) {
     viewModelScope.launch {
+      if (com.google.ai.edge.gallery.ui.home.GgufPilotGate.active) {
+        onError("GGUF CPU pilot active")
+        return@launch
+      }
       // Neither onDone nor onError is called: the model wasn't loaded, but nothing failed either,
       // and whoever asked for it has gone (as when skipping an initialization already in progress).
       if (!awaitPendingCleanup(model)) {
@@ -1582,6 +1595,10 @@ constructor(
         return@launch
       }
 
+      if (com.google.ai.edge.gallery.ui.home.GgufPilotGate.active) {
+        onError("GGUF CPU pilot active")
+        return@launch
+      }
       // Skip if initialized already.
       if (!force && model.initStatusFlow.value is Model.InitializationStatus.Initialized) {
         Log.d(TAG, "Model '${model.name}' has been initialized. Skipping.")

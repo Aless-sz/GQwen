@@ -63,6 +63,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Gallery"
         tools:targetApi="31">
+        <service android:name="com.alesssz.gqwen.InferenceService"
+            android:isolatedProcess="true" android:exported="false"
+            android:process=":gqwen_gguf" android:stopWithTask="true" />
         <uses-native-library android:name="libedgetpu_util.so" android:required="false" />
         <uses-native-library android:name="libedgetpu_tachyon.google.so" android:required="false" />
         <uses-native-library android:name="libedgetpu_client.google.so" android:required="false" />

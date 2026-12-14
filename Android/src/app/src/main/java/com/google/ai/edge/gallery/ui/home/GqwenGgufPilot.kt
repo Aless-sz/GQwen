@@ -1,0 +1,232 @@
+package com.google.ai.edge.gallery.ui.home
+
+import android.app.ActivityManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.ParcelFileDescriptor
+import android.os.PowerManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.alesssz.gqwen.GgufPilotSpec
+import com.alesssz.gqwen.InferenceService
+import com.google.ai.edge.gallery.ui.modelmanager.ModelManagerViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.resume
+
+private fun resourcesOk(context: Context, adapter: Boolean, initial: Boolean): Boolean {
+  val am = context.getSystemService(ActivityManager::class.java)
+  val power = context.getSystemService(PowerManager::class.java)
+  val info = ActivityManager.MemoryInfo()
+  am.getMemoryInfo(info)
+  val reserve = if (initial) GgufPilotSpec.requiredAvailable(adapter) else 512 * GgufPilotSpec.MIB
+  return !info.lowMemory && info.availMem > info.threshold + reserve &&
+      power.currentThermalStatus < PowerManager.THERMAL_STATUS_SEVERE
+}
+
+private data class PilotResult(val text: String, val status: Int, val tokens: Int, val rss: Int, val ms: Long)
+
+private suspend fun runService(
+  context: Context,
+  model: ParcelFileDescriptor,
+  adapter: ParcelFileDescriptor?,
+  question: String,
+): PilotResult = suspendCancellableCoroutine { continuation ->
+  val handler = Handler(Looper.getMainLooper())
+  var bound = false
+  var remote: Messenger? = null
+  var finished = false
+  lateinit var connection: ServiceConnection
+  lateinit var monitor: Runnable
+  fun close(cancel: Boolean) {
+    if (finished) return
+    finished = true
+    handler.removeCallbacks(monitor)
+    if (cancel) runCatching { remote?.send(Message.obtain(null, InferenceService.CANCEL)) }
+    if (bound) {
+      bound = false
+      runCatching { context.unbindService(connection) }
+    }
+  }
+  fun finish(r: PilotResult, cancel: Boolean) {
+    close(cancel)
+    if (continuation.isActive) continuation.resume(r)
+  }
+  fun fail(code: Int) = finish(PilotResult("", code, 0, 0, 0), true)
+  monitor = object : Runnable {
+    override fun run() {
+      if (finished) return
+      if (!resourcesOk(context, adapter != null, false)) fail(2)
+      else handler.postDelayed(this, 500)
+    }
+  }
+  connection = object : ServiceConnection {
+    override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+      if (finished || !continuation.isActive) return
+      val messenger = Messenger(binder)
+      remote = messenger
+      val reply = Messenger(Handler(Looper.getMainLooper()) { msg ->
+        if (msg.what != InferenceService.RESPONSE || finished) return@Handler true
+        val data = msg.data
+        val stats = data.getIntArray("stats")
+        if (stats == null || stats.size != 3) fail(8)
+        else finish(PilotResult(data.getString("text").orEmpty(), stats[0], stats[1], stats[2], data.getLong("ms")), false)
+        true
+      })
+      val req = Message.obtain(null, InferenceService.START)
+      req.replyTo = reply
+      req.data = Bundle().apply {
+        putParcelable("base", model)
+        if (adapter != null) putParcelable("adapter", adapter)
+        putString("prompt", question)
+      }
+      runCatching { messenger.send(req) }.onFailure { fail(8) }
+    }
+    override fun onServiceDisconnected(name: ComponentName) { if (!finished) fail(8) }
+    override fun onBindingDied(name: ComponentName) { if (!finished) fail(8) }
+    override fun onNullBinding(name: ComponentName) { if (!finished) fail(8) }
+  }
+  continuation.invokeOnCancellation {
+    if (Looper.myLooper() == Looper.getMainLooper()) close(true)
+    else handler.post { close(true) }
+  }
+  if (finished || !continuation.isActive) return@suspendCancellableCoroutine
+  try {
+    bound = context.bindService(Intent(context, InferenceService::class.java), connection, Context.BIND_AUTO_CREATE)
+    if (!bound) fail(8) else handler.post(monitor)
+  } catch (_: Exception) { fail(8) }
+}
+
+private suspend fun runPilot(context: Context, model: Uri, adapter: Uri?, q: String): PilotResult =
+  withTimeout(180_000L) {
+    withContext(Dispatchers.IO) {
+      context.contentResolver.openFileDescriptor(model, "r")?.use { base ->
+        val extra = adapter?.let { context.contentResolver.openFileDescriptor(it, "r") ?: error("LoRA no disponible") }
+        extra.use {
+          if (base.statSize != GgufPilotSpec.BASE_BYTES ||
+              (extra != null && extra.statSize != GgufPilotSpec.LORA_BYTES)) error("Tamaño no admitido")
+          withContext(Dispatchers.Main.immediate) {
+            if (!resourcesOk(context, extra != null, true)) error("RAM o temperatura")
+            runService(context, base, extra, q)
+          }
+        }
+      } ?: error("GGUF no disponible")
+    }
+  }
+
+@Composable
+fun GqwenGgufPilot(modelManager: ModelManagerViewModel) {
+  val context = LocalContext.current.applicationContext
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  val scope = rememberCoroutineScope()
+  var expanded by remember { mutableStateOf(false) }
+  var model by remember { mutableStateOf<Uri?>(null) }
+  var adapter by remember { mutableStateOf<Uri?>(null) }
+  var prompt by remember { mutableStateOf("") }
+  var result by remember { mutableStateOf("") }
+  var job by remember { mutableStateOf<Job?>(null) }
+  val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { model = it ?: model }
+  val loraPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { adapter = it ?: adapter }
+  DisposableEffect(lifecycle) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_STOP) job?.cancel()
+    }
+    lifecycle.addObserver(observer)
+    onDispose { lifecycle.removeObserver(observer); job?.cancel() }
+  }
+  val arm64 = Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a"
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    OutlinedButton(onClick = { expanded = !expanded }, enabled = job == null) {
+      Text("GGUF · GQwen (experimental)")
+    }
+    if (expanded) {
+      Text("CPU aislada · Gemma E4B Q4_K_M del laboratorio · LoRA v0.3 opcional. Sin copia ni descarga automática.", style = MaterialTheme.typography.bodySmall)
+      Text("Contexto 2048 · máximo 384 tokens · 4 hilos. No es todavía el chat híbrido ni una medición comparable con LiteRT-LM.", style = MaterialTheme.typography.bodySmall)
+      if (!arm64) Text("Este piloto requiere ARM64.")
+      OutlinedButton(onClick = { modelPicker.launch(arrayOf("*/*")) }, enabled = arm64 && job == null) {
+        Text(if (model == null) "Elegir GGUF verificado" else "GGUF seleccionado · cambiar")
+      }
+      OutlinedButton(onClick = { loraPicker.launch(arrayOf("*/*")) }, enabled = arm64 && job == null) {
+        Text(if (adapter == null) "Elegir LoRA opcional" else "LoRA seleccionado · cambiar")
+      }
+      if (adapter != null) OutlinedButton(onClick = { adapter = null }, enabled = job == null) { Text("Sin LoRA") }
+      OutlinedTextField(value = prompt, onValueChange = { prompt = it.take(4096) },
+        label = { Text("Consulta de prueba") }, enabled = job == null, modifier = Modifier.fillMaxWidth())
+      Button(enabled = arm64 && model != null && GgufPilotSpec.validPrompt(prompt) && job == null,
+        onClick = {
+          val selected = model ?: return@Button
+          if (!resourcesOk(context, adapter != null, true)) {
+            result = "RAM disponible insuficiente o estado térmico elevado."
+          } else if (!modelManager.tryBeginGgufPilot()) {
+            result = "Cierra el modelo activo de Gallery y vuelve a Ajustes."
+          } else {
+            val selectedAdapter = adapter
+            val question = prompt
+            result = "Verificando SHA-256 y ejecutando CPU…"
+            job = scope.launch {
+              try {
+                val r = runPilot(context, selected, selectedAdapter, question)
+                result = when (r.status) {
+                  0, 10 -> (if (r.status == 10) "Respuesta parcial (límite de tokens)\n" else "") +
+                    r.text + "\n\n" + r.tokens + " tokens · " + r.ms + " ms (incluye hash y carga) · " + r.rss + " MiB RSS pico del servicio"
+                  13 -> "Archivo no admitido, SHA-256 incorrecto o proveedor no compatible."
+                  2 -> "Protección de memoria o temperatura."
+                  3 -> "Límite temporal nativo."
+                  else -> "Motor detenido (código " + r.status + ")."
+                }
+              } catch (_: TimeoutCancellationException) {
+                result = "Tiempo máximo del piloto alcanzado."
+              } catch (e: CancellationException) {
+                result = "Prueba cancelada."
+                throw e
+              } catch (_: Exception) {
+                result = "No se pudo abrir o ejecutar el archivo. Comprueba el almacenamiento local y la RAM."
+              } finally {
+                GgufPilotGate.release()
+                job = null
+              }
+            }
+          }
+        }) { Text("Probar CPU local") }
+      if (job != null) OutlinedButton(onClick = { job?.cancel() }) { Text("Cancelar") }
+      if (result.isNotEmpty()) Text(result)
+    }
+  }
+}

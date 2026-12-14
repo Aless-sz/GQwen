@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: Android/src
@@ -38,6 +38,22 @@ jobs:
           assert len(json.loads(asset)['models']) == 16
           print("Bundled catalog: 16 entries, matches normalized upstream snapshot")
           PY
+      - name: Checkout pinned llama.cpp
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 279ba5e94eafd82b0ef120dcfae8ba09af4ddc12
+          path: vendor/llama
+          persist-credentials: false
+      - name: Compile isolated ARM64 CPU backend
+        run: |
+          LLAMA_DIR="$GITHUB_WORKSPACE/vendor/llama" bash gguf-native/build.sh
+          so=gguf-native/bin/libgqwen.so
+          readelf -h "$so" | grep AArch64
+          readelf -Wl "$so" | gawk '/ LOAD / { n++; if(strtonum($NF)<16384) exit 1 } END { if(!n) exit 1 }'
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp "$so" app/src/main/jniLibs/arm64-v8a/
+          sha256sum "$so"
       - name: Compile and unit tests
         run: bash ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest --stacktrace
       - name: Hash debug APK
