@@ -148,22 +148,7 @@ private fun Cell(lab:Lab,i:Int,light:Boolean){
                 HorizontalDivider(color=color.outlineVariant)
                 Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.End){
                     TextButton({
-                        val text=buildString{
-                            for(o in b.at(i).objects("outputs")){
-                                when(o.optString("output_type")){
-                                    "stream"->append(joinText(o.opt("text")))
-                                    "error"->{
-                                        val trace=o.optJSONArray("traceback")
-                                        append(if(trace==null||trace.length()==0)o.optString("evalue") else
-                                            (0 until trace.length()).joinToString("\n"){trace.optString(it)})
-                                        append('\n')
-                                    }
-                                    else->{val t=joinText(o.optJSONObject("data")?.opt("text/plain"))
-                                        if(t.isNotEmpty()){append(t);append('\n')}}
-                                }
-                            }
-                        }
-                        copyText(text.replace(Regex("\u001B\\[[0-9;]*[A-Za-z]"),""))
+                        copyText(b.outputText(i))
                     }){Text("Copiar salida")}
                 }
                 Column(Modifier.fillMaxWidth().heightIn(max=520.dp).verticalScroll(rememberScrollState()).padding(10.dp)){
