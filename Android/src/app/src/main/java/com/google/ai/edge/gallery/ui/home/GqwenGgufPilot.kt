@@ -87,6 +87,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alesssz.gqwen.GgufPilotSpec
+import com.alesssz.gqwen.GgufLocalSkills
 import com.alesssz.gqwen.GgufInstaller
 import com.alesssz.gqwen.InferenceService
 import com.google.ai.edge.gallery.ui.modelmanager.ModelManagerViewModel
@@ -209,6 +210,7 @@ private suspend fun runPilot(context: Context, model: Uri, adapter: Uri?, q: Str
 fun GqwenGgufPilot(
   modelManager: ModelManagerViewModel,
   standalone: Boolean = false,
+  agentMode: Boolean = false,
   onBack: () -> Unit = {},
 ) {
   val context = LocalContext.current.applicationContext
@@ -292,6 +294,32 @@ fun GqwenGgufPilot(
   val arm64 = Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a"
   fun submit() {
     if (job != null || !GgufPilotSpec.validPrompt(prompt)) return
+    if (standalone && agentMode) {
+      val question = prompt.trim()
+      val localAnswer = if (question.equals("/ram", ignoreCase = true)) {
+        try {
+          val memory = ActivityManager.MemoryInfo()
+          context.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
+          val thermal = context.getSystemService(PowerManager::class.java).currentThermalStatus
+          "RAM disponible: " + memory.availMem / GgufPilotSpec.MIB +
+            " MiB de " + memory.totalMem / GgufPilotSpec.MIB +
+            " MiB. Estado térmico Android: " + thermal +
+            " (0 normal, 6 apagado). · Diagnóstico local (0 tokens neuronales)"
+        } catch (_: RuntimeException) {
+          "No se pudo leer el diagnóstico local."
+        }
+      } else GgufLocalSkills.answer(question)
+      if (localAnswer != null) {
+        turns.add(question to localAnswer)
+        prompt = ""
+        result = ""
+        return
+      }
+      if (model == null) {
+        result = "Instala o selecciona el modelo GGUF para consultas neuronales."
+        return
+      }
+    }
           val selected = model ?: return
           if (!resourcesOk(context, adapter != null, true)) {
             result = "RAM disponible insuficiente o estado térmico elevado."
@@ -350,7 +378,7 @@ fun GqwenGgufPilot(
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Volver") }
-        Text("AI Chat · GGUF", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        Text(if (agentMode) "Agent Skills · GGUF" else "AI Chat · GGUF", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
 
       }
       if (!chatOpen) {
@@ -359,7 +387,8 @@ fun GqwenGgufPilot(
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
           Text("GQwen Intelligence", style = MaterialTheme.typography.headlineMedium)
-          Text("Modelos locales · motor GGUF CPU aislado")
+          Text(if (agentMode) "Herramientas locales y motor GGUF CPU aislado" else "Modelos locales · motor GGUF CPU aislado")
+          if (agentMode) Text("Calculadora y diagnóstico funcionan incluso sin descargar el modelo. Las demás consultas usan GGUF si está instalado.", style = MaterialTheme.typography.bodySmall)
           Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
               Text("Gemma 4 E4B · Q4_K_M", style = MaterialTheme.typography.titleLarge)
@@ -403,7 +432,7 @@ fun GqwenGgufPilot(
           if (result.isNotEmpty()) Text(result)
           Button(
             onClick = { result = ""; chatOpen = true },
-            enabled = arm64 && model != null && job == null,
+            enabled = (agentMode || (arm64 && model != null)) && job == null,
             modifier = Modifier.fillMaxWidth(),
           ) { Text("Iniciar chat") }
         }
@@ -413,7 +442,7 @@ fun GqwenGgufPilot(
           style = MaterialTheme.typography.labelLarge,
           modifier = Modifier.align(Alignment.CenterHorizontally),
         )
-        Text("Experimental · consultas independientes", style = MaterialTheme.typography.bodySmall,
+        Text(if (agentMode) "Herramientas locales · consultas independientes" else "Experimental · consultas independientes", style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
         val scroll = rememberScrollState()
         LaunchedEffect(turns.size, activeQuestion, result) { scroll.animateScrollTo(scroll.maxValue) }
@@ -424,8 +453,8 @@ fun GqwenGgufPilot(
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.Center,
             ) {
-              Text("AI Chat · GGUF", style = emptyStateTitle, textAlign = TextAlign.Center)
-              Text("Conversa con GQwen en tu dispositivo, sin internet. Cada consulta es independiente.",
+              Text(if (agentMode) "Agent Skills · GGUF" else "AI Chat · GGUF", style = emptyStateTitle, textAlign = TextAlign.Center)
+              Text(if (agentMode) "Prueba /calc 25 * 16, /ram o /ayuda. Sin internet ni carga neuronal para estas herramientas." else "Conversa con GQwen en tu dispositivo, sin internet. Cada consulta es independiente.",
                 style = emptyStateContent, textAlign = TextAlign.Center, modifier = Modifier.padding(20.dp))
             }
           }
@@ -436,7 +465,7 @@ fun GqwenGgufPilot(
             for ((question, answer) in turns) {
               GgufUserMessage(question, Modifier.align(Alignment.End))
               val message = remember(answer) { ChatMessageText(content = answer, side = ChatSide.AGENT) }
-              MessageSender(message, agentName = "Modelo en CPU")
+              MessageSender(message, agentName = if (agentMode) "GQwen · agente local" else "Modelo en CPU")
               MessageBodyText(message = message, inProgress = false, horizontalPadding = 0.dp)
               TextButton(onClick = {
                 context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("GQwen", answer))
@@ -472,6 +501,10 @@ fun GqwenGgufPilot(
                     showChatMenu = false
                     chatOpen = false
                   })
+                  if (agentMode) DropdownMenuItem(text = { Text("Herramientas locales") }, onClick = {
+                    showChatMenu = false
+                    prompt = "/ayuda"
+                  })
                   DropdownMenuItem(text = { Text("Nuevo chat") }, onClick = {
                     showChatMenu = false
                     turns.clear()
@@ -484,7 +517,7 @@ fun GqwenGgufPilot(
               if (job != null) IconButton(onClick = { job?.cancel() },
                 colors = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                 Icon(Icons.Rounded.Stop, contentDescription = "Detener")
-              } else SendButton(onClick = { submit() }, enabled = arm64 && model != null && GgufPilotSpec.validPrompt(prompt))
+              } else SendButton(onClick = { submit() }, enabled = (agentMode || (arm64 && model != null)) && GgufPilotSpec.validPrompt(prompt))
             }
           }
         }
