@@ -170,6 +170,7 @@ fun HomeScreen(
   val uiState by modelManagerViewModel.uiState.collectAsState()
   var showSettingsDialog by remember { mutableStateOf(false) }
   var showGgufChat by remember { mutableStateOf(false) }
+  var ggufAgentMode by remember { mutableStateOf(false) }
   var showTosDialog by remember { mutableStateOf(!tosViewModel.getIsTosAccepted()) }
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
@@ -179,6 +180,7 @@ fun HomeScreen(
     GqwenGgufPilot(
       modelManager = modelManagerViewModel,
       standalone = true,
+      agentMode = ggufAgentMode,
       onBack = { showGgufChat = false },
     )
     return
@@ -479,7 +481,7 @@ fun HomeScreen(
                   featuredDecisionLabTask = featuredDecisionLabTask,
                   enableAnimation = enableAnimation,
                   navigateToTaskScreen = navigateToTaskScreen,
-                  onGgufChat = { showGgufChat = true },
+                  onGgufChat = { agent -> ggufAgentMode = agent; showGgufChat = true },
                 )
 
                 Spacer(modifier = Modifier.height(innerPadding.calculateBottomPadding() + 10.dp))
@@ -769,7 +771,7 @@ private fun TaskList(
   featuredDecisionLabTask: Task?,
   enableAnimation: Boolean,
   navigateToTaskScreen: (Task) -> Unit,
-  onGgufChat: () -> Unit,
+  onGgufChat: (Boolean) -> Unit,
 ) {
   // Model list animation:
   //
@@ -875,17 +877,15 @@ private fun TaskList(
               modifier = Modifier.weight(1f),
               square = true,
             )
-          } else if (showGguf) {
-            GgufChatCard(onClick = onGgufChat, modifier = Modifier.weight(1f))
           } else {
             Spacer(modifier = Modifier.weight(1f))
           }
         }
       }
-      if (showGguf && tasks.size % 2 == 0) {
+      if (showGguf) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-          GgufChatCard(onClick = onGgufChat, modifier = Modifier.weight(1f))
-          Spacer(modifier = Modifier.weight(1f))
+          GgufChatCard(onClick = { onGgufChat(false) }, modifier = Modifier.weight(1f))
+          GgufChatCard(onClick = { onGgufChat(true) }, modifier = Modifier.weight(1f), agentMode = true)
         }
       }
     }
@@ -893,7 +893,7 @@ private fun TaskList(
 }
 
 @Composable
-private fun GgufChatCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun GgufChatCard(onClick: () -> Unit, modifier: Modifier = Modifier, agentMode: Boolean = false) {
   Card(
     modifier = modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)
       .semantics(mergeDescendants = true) { role = Role.Button },
@@ -913,8 +913,8 @@ private fun GgufChatCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
       Column {
         Text("1 modelo", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
           color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("AI Chat · GGUF", style = MaterialTheme.typography.titleMedium, minLines = 2, maxLines = 2)
-        Text("GQwen local · LoRA opcional", minLines = 2, maxLines = 2,
+        Text(if (agentMode) "Agent Skills · GGUF" else "AI Chat · GGUF", style = MaterialTheme.typography.titleMedium, minLines = 2, maxLines = 2)
+        Text(if (agentMode) "Herramientas locales · LoRA opcional" else "GQwen local · LoRA opcional", minLines = 2, maxLines = 2,
           style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 14.sp),
           color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
