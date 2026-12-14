@@ -21,3 +21,9 @@ Existing free Linux public CI (no weights); check Kotlin compile, unit/instrumen
 - Original Agent Skills uses LiteRT ToolProvider, native tool-calling, constrained decoding and sessions. GGUF does not yet implement these; do not expose original tools, arbitrary code, MCP or device mutations as supported.
 - Shared Gallery MessageSender, MessageBodyText (Markdown), MessageBubbleShape, theme colors, empty-state typography and SendButton now reused. Plus menu includes adapter selection, new chat and agent help. Full visual parity, voice, attachments, streaming and contextual chat remain unverified/not implemented for GGUF.
 - Latest source checkpoint 7d9ae666ccb07ddce3be8585617c3b8a99413c5e; CI started on isolated branch, not a released APK.
+
+## Native AI Chat / Agent Skills entry
+- GQwen Intelligence appears as a local model entry inside the original AI Chat and Agent Skills model lists (including sectioned selection), with the Gallery navigation transition. Other models, their downloads, registry and LiteRT executors remain untouched.
+- Home duplicate cards are suppressed when the corresponding original task is visible; fallback cards remain for missing tasks. GQwen uses the same isolated service, private file paths, optional adapter and existing Gallery message components. No model or adapter is copied by navigation.
+- This is a separate GGUF route, not a full implementation of the LiteRT chat runtime. Streaming, contextual/persistent conversations, voice, attachments, GPU/NPU and full native tool calling remain pending. Build and device validation of this change are pending.
+- Previous physical observations: four calculator checks (integer, natural language, decimal, rounded division), RAM, help and neural fallback passed on RedMagic; 210–211 MB app cache after two machine-production trials; neither 384-token trial completed, and LoRA benefit is unproven.

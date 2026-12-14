@@ -842,7 +842,10 @@ private fun TaskList(
     contentPadding = PaddingValues(horizontal = 20.dp),
   ) { pageIndex ->
     val tasks = tasksByCategories[sortedCategories[pageIndex].id].orEmpty()
+    // Keep fallback cards only if the matching original task is not available.
     val showGguf = sortedCategories[pageIndex].id == Category.LLM.id
+    val showGgufChatFallback = showGguf && tasks.none { it.id == BuiltInTaskId.LLM_CHAT }
+    val showGgufAgentFallback = showGguf && tasks.none { it.id == BuiltInTaskId.LLM_AGENT_CHAT }
     Column(
       verticalArrangement = Arrangement.spacedBy(16.dp),
       modifier =
@@ -882,10 +885,11 @@ private fun TaskList(
           }
         }
       }
-      if (showGguf) {
+      if (showGgufChatFallback || showGgufAgentFallback) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-          GgufChatCard(onClick = { onGgufChat(false) }, modifier = Modifier.weight(1f))
-          GgufChatCard(onClick = { onGgufChat(true) }, modifier = Modifier.weight(1f), agentMode = true)
+          if (showGgufChatFallback) GgufChatCard(onClick = { onGgufChat(false) }, modifier = Modifier.weight(1f))
+          if (showGgufAgentFallback) GgufChatCard(onClick = { onGgufChat(true) }, modifier = Modifier.weight(1f), agentMode = true)
+          if (showGgufChatFallback != showGgufAgentFallback) Spacer(modifier = Modifier.weight(1f))
         }
       }
     }
@@ -938,7 +942,7 @@ private fun TaskCard(
     derivedStateOf {
       val trigger = task.updateTrigger.value
       if (trigger >= 0) {
-        task.models.size
+        task.models.size + if (task.id == BuiltInTaskId.LLM_CHAT || task.id == BuiltInTaskId.LLM_AGENT_CHAT) 1 else 0
       } else {
         0
       }
@@ -975,7 +979,7 @@ private fun TaskCard(
     else 1f
 
   val descText = if (description.isNotEmpty()) description else task.shortDescription
-  val baseCbTask = stringResource(R.string.cd_task_card, task.label, task.models.size)
+  val baseCbTask = stringResource(R.string.cd_task_card, task.label, modelCount)
   val cbTask = if (descText.isNotEmpty()) "$baseCbTask, $descText" else baseCbTask
   Card(
     modifier =

@@ -382,7 +382,7 @@ fun GqwenGgufPilot(
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Volver") }
-        Text(if (agentMode) "Agent Skills · GGUF" else "AI Chat · GGUF", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        Text(if (agentMode) "Agent Skills · GQwen" else "AI Chat · GQwen", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
 
       }
       if (!chatOpen) {
@@ -457,7 +457,7 @@ fun GqwenGgufPilot(
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.Center,
             ) {
-              Text(if (agentMode) "Agent Skills · GGUF" else "AI Chat · GGUF", style = emptyStateTitle, textAlign = TextAlign.Center)
+              Text(if (agentMode) "Agent Skills · GQwen" else "AI Chat · GQwen", style = emptyStateTitle, textAlign = TextAlign.Center)
               Text(if (agentMode) "Prueba /calc 25 * 16, /ram o /ayuda. Sin internet ni carga neuronal para estas herramientas." else "Conversa con GQwen en tu dispositivo, sin internet. Cada consulta es independiente.",
                 style = emptyStateContent, textAlign = TextAlign.Center, modifier = Modifier.padding(20.dp))
             }
@@ -469,7 +469,7 @@ fun GqwenGgufPilot(
             for ((question, answer) in turns) {
               GgufUserMessage(question, Modifier.align(Alignment.End))
               val message = remember(answer) { ChatMessageText(content = answer, side = ChatSide.AGENT) }
-              MessageSender(message, agentName = if (agentMode) "GQwen · agente local" else "Modelo en CPU")
+              MessageSender(message, agentName = if (agentMode) "GQwen · agente local" else "GQwen")
               MessageBodyText(message = message, inProgress = false, horizontalPadding = 0.dp)
               TextButton(onClick = {
                 context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("GQwen", answer))

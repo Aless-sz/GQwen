@@ -92,6 +92,7 @@ fun ModelList(
   onModelClicked: (Model) -> Unit,
   onBenchmarkClicked: (Model) -> Unit,
   modifier: Modifier = Modifier,
+  onGqwenClicked: (() -> Unit)? = null,
 ) {
   // This is just to update "models" list when task.updateTrigger is updated so that the UI can
   // be properly updated.
@@ -152,9 +153,18 @@ fun ModelList(
       item(key = "taskHeader") {
         TaskHeader(
           task = task,
-          modelCount = models.size + importedModels.size,
+          modelCount = models.size + importedModels.size + if (onGqwenClicked != null) 1 else 0,
           animation = headerAnimation,
         )
+      }
+
+      if (onGqwenClicked != null) {
+        item(key = "gqwen_local_model") {
+          GqwenModelEntry(onClick = onGqwenClicked, modifier = Modifier.graphicsLayer {
+            alpha = modelListProgress
+            translationY = (CONTENT_ANIMATION_OFFSET * (1 - modelListProgress)).toPx()
+          })
+        }
       }
 
       // Title for recommended models.

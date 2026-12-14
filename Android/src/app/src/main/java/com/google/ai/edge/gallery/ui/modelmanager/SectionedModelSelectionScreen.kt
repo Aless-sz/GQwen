@@ -138,6 +138,7 @@ fun SectionedModelSelectionScreen(
   expandTarget: ModelSelectionTarget? = null,
   onExpandTargetHandled: () -> Unit = {},
   viewModel: TaskModelSelectionViewModel = hiltViewModel(),
+  onGqwenClicked: (() -> Unit)? = null,
 ) {
   val host = remember(modelManagerViewModel) { modelManagerViewModel.asModelSelectionHost() }
   LaunchedEffect(host, task, config) { viewModel.bind(host = host, task = task, config = config) }
@@ -162,8 +163,8 @@ fun SectionedModelSelectionScreen(
       }
     }
   }
-  LaunchedEffect(modelCount) {
-    if (modelCount == 0) {
+  LaunchedEffect(modelCount, onGqwenClicked != null) {
+    if (modelCount == 0 && onGqwenClicked == null) {
       navigateUp()
     }
   }
@@ -228,6 +229,7 @@ fun SectionedModelSelectionScreen(
     onTryIt = viewModel::onTryItClicked,
     onCancelLaunch = viewModel::cancelLaunch,
     onScrolled = viewModel::onScrolled,
+    onGqwenClicked = onGqwenClicked,
     onDownloadSystemAsrLanguagePack = viewModel::downloadSystemAsrLanguagePack,
     modelManagerViewModel = modelManagerViewModel,
     modifier = modifier,
@@ -281,6 +283,7 @@ fun SectionedModelSelectionContent(
   modifier: Modifier = Modifier,
   onDownloadSystemAsrLanguagePack: (String) -> Unit = {},
   modelManagerViewModel: ModelManagerViewModel? = null,
+  onGqwenClicked: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val headerAnimation = rememberTaskHeaderAnimation(enableAnimation = enableAnimation)
@@ -293,7 +296,7 @@ fun SectionedModelSelectionContent(
     val sectionId = uiState.scrollToSectionId ?: return@LaunchedEffect
     val index = sectionHeaderIndex(uiState.sections, sectionId)
     if (index >= 0) {
-      listState.animateScrollToItem(index)
+      listState.animateScrollToItem(index + if (onGqwenClicked != null) 1 else 0)
     }
     onScrolled()
   }
@@ -332,10 +335,16 @@ fun SectionedModelSelectionContent(
         item(key = "taskHeader") {
           TaskHeader(
             task = task,
-            modelCount = uiState.sections.sumOf { it.candidates.size },
+            modelCount = uiState.sections.sumOf { it.candidates.size } + if (onGqwenClicked != null) 1 else 0,
             modelCountText = sectionModelCountsText(uiState.sections),
             animation = headerAnimation,
           )
+        }
+
+        if (onGqwenClicked != null) {
+          item(key = "gqwen_local_model") {
+            GqwenModelEntry(onClick = onGqwenClicked, modifier = itemModifier)
+          }
         }
 
         for (sectionState in uiState.sections) {

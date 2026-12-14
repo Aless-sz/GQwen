@@ -78,6 +78,7 @@ import com.google.ai.edge.gallery.data.DeepLinkSource
 import com.google.ai.edge.gallery.data.GalleryDeepLink
 import com.google.ai.edge.gallery.data.GalleryDeepLinkTarget
 import com.google.ai.edge.gallery.data.Model
+import com.google.ai.edge.gallery.data.BuiltInTaskId
 import com.google.ai.edge.gallery.data.ModelDownloadStatusType
 import com.google.ai.edge.gallery.data.ModelManagerEntry
 import com.google.ai.edge.gallery.data.ModelSelectionTarget
@@ -92,6 +93,7 @@ import com.google.ai.edge.gallery.ui.common.OnAppBackgroundedEffect
 import com.google.ai.edge.gallery.ui.common.chat.ModelDownloadStatusInfoPanel
 import com.google.ai.edge.gallery.ui.common.tos.TosViewModel
 import com.google.ai.edge.gallery.ui.home.HomeScreen
+import com.google.ai.edge.gallery.ui.home.GqwenGgufPilot
 import com.google.ai.edge.gallery.ui.modelmanager.GlobalModelManager
 import com.google.ai.edge.gallery.ui.modelmanager.MODEL_ALLOWLIST_TEST_FILE_PATH
 import com.google.ai.edge.gallery.ui.modelmanager.ModelManager
@@ -109,6 +111,7 @@ private const val TAG = "AGGalleryNavGraph"
 private const val ROUTE_HOMESCREEN = "homepage"
 private const val ROUTE_MODEL_LIST = "model_list"
 private const val ROUTE_MODEL = "route_model"
+private const val ROUTE_GQWEN = "gqwen_gguf"
 private const val ROUTE_BENCHMARK = "benchmark"
 private const val ROUTE_MODEL_MANAGER = "model_manager"
 private const val ARG_IMPORT_URL = "import_url"
@@ -254,6 +257,13 @@ fun GalleryNavHost(
       },
     ) {
       pickedTask?.let {
+        val openGqwen: (() -> Unit)? = when (it.id) {
+          BuiltInTaskId.LLM_CHAT, BuiltInTaskId.LLM_AGENT_CHAT -> {
+            val agent = it.id == BuiltInTaskId.LLM_AGENT_CHAT
+            ({ navController.navigate("$ROUTE_GQWEN/$agent") })
+          }
+          else -> null
+        }
         val rawSelectionConfig =
           modelManagerViewModel.getCustomTaskByTaskId(it.id)?.modelSelectionConfig
         val selectionConfig = rawSelectionConfig?.let { config ->
@@ -285,12 +295,14 @@ fun GalleryNavHost(
             },
             expandTarget = modelSelectionTargetToExpand,
             onExpandTargetHandled = { modelSelectionTargetToExpand = null },
+            onGqwenClicked = openGqwen,
           )
         } else {
           ModelManager(
             viewModel = modelManagerViewModel,
             task = it,
             enableAnimation = enableModelListAnimation,
+            onGqwenClicked = openGqwen,
             onModelClicked = { model ->
               modelManagerViewModel.selectModel(model)
               navController.navigate("$ROUTE_MODEL/${it.id}/${model.name}")
@@ -309,6 +321,21 @@ fun GalleryNavHost(
           )
         }
       }
+    }
+
+    // GQwen uses its isolated GGUF backend, never the LiteRT model registry.
+    composable(
+      route = "$ROUTE_GQWEN/{agent}",
+      arguments = listOf(navArgument("agent") { type = NavType.BoolType }),
+      enterTransition = { slideEnter() },
+      exitTransition = { slideExit() },
+    ) { entry ->
+      GqwenGgufPilot(
+        modelManager = modelManagerViewModel,
+        standalone = true,
+        agentMode = entry.arguments?.getBoolean("agent") == true,
+        onBack = { enableModelListAnimation = false; navController.navigateUp() },
+      )
     }
 
     // Model page.

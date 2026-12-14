@@ -48,6 +48,7 @@ fun ModelManager(
   onModelClicked: (Model) -> Unit,
   modifier: Modifier = Modifier,
   onBenchmarkClicked: (Model) -> Unit = {},
+  onGqwenClicked: (() -> Unit)? = null,
 ) {
   // Set title based on the task.
   val title = task.label
@@ -64,8 +65,8 @@ fun ModelManager(
   }
 
   // Navigate up when there are no models left.
-  LaunchedEffect(modelCount) {
-    if (modelCount == 0) {
+  LaunchedEffect(modelCount, onGqwenClicked != null) {
+    if (modelCount == 0 && onGqwenClicked == null) {
       navigateUp()
     }
   }
@@ -89,6 +90,7 @@ fun ModelManager(
       enableAnimation = enableAnimation,
       onModelClicked = onModelClicked,
       onBenchmarkClicked = onBenchmarkClicked,
+      onGqwenClicked = onGqwenClicked,
       modifier = Modifier.fillMaxSize(),
     )
   }
