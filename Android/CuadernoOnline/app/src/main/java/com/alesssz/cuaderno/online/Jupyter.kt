@@ -15,13 +15,11 @@ internal class Jupyter(private val api:Api,private val owner:CoroutineScope,priv
     private var channel:WebSocket?=null
     private var renew:Job?=null
     private val session=id()
-    private var pending=""
+    private val receipt=ExecutionReceipt()
+    private var reconcile:Job?=null
     private var completing=""
     private var ready=false
     private var awaitingRestart=false
-    private var reply=false
-    private var idle=false
-    private var failed=false
     private var generation=0
     val connected get()=ready&&channel!=null
     suspend fun begin(name:String) {
@@ -46,10 +44,11 @@ internal class Jupyter(private val api:Api,private val owner:CoroutineScope,priv
         val p=api.proxy(machine)
         val state=api.remote(p,"api/kernels/"+kernel)
         if(state.getString("id")!=kernel)throw RemoteProblem("El kernel ya no está disponible.")
-        listen(p)
+        listen(p,keepPending=true)
     }
-    private fun listen(p:Proxy){
-        pending="";completing="";awaitingRestart=false
+    private fun listen(p:Proxy,keepPending:Boolean=false){
+        if(!keepPending)receipt.clear()
+        completing="";awaitingRestart=false;reconcile?.cancel()
         val tag=++generation
         channel?.cancel();ready=false;renew?.cancel();link=p
         val base=p.request("api/kernels/"+kernel+"/channels").build()
@@ -58,6 +57,7 @@ internal class Jupyter(private val api:Api,private val owner:CoroutineScope,priv
             fun deliver(fn:()->Unit){owner.launch{if(generation==tag)fn()}}
             override fun onOpen(ws:WebSocket,r:Response)=deliver{
                 ready=true;event("open",JSONObject())
+                if(receipt.interrupted)reconcile=owner.launch{reconcilePending(tag)}
                 renew=owner.launch{
                     val wait=((p.until.epochSecond-Instant.now().epochSecond)-90).coerceAtLeast(10)
                     delay(wait*1000)
@@ -77,11 +77,29 @@ internal class Jupyter(private val api:Api,private val owner:CoroutineScope,priv
         })
     }
     fun lost(code:Int){
-        generation++;ready=false;pending="";completing="";renew?.cancel();channel?.cancel();channel=null
+        generation++;ready=false;receipt.disconnected();completing="";renew?.cancel();reconcile?.cancel();channel?.cancel();channel=null
         event("lost",JSONObject().put("code",code))
     }
+    private suspend fun reconcilePending(tag:Int){
+        // A reconnected server may replay buffered messages. Keep the original
+        // parent ID; only a confirmed idle state may terminate an incomplete trace.
+        delay(3500)
+        while(generation==tag&&connected&&receipt.pending.isNotEmpty()){
+            try{
+                val state=api.remote(fresh(),"api/kernels/"+kernel)
+                if(generation!=tag||receipt.pending.isEmpty())return
+                if(state.optString("id")==kernel&&state.optString("execution_state")=="idle"){
+                    delay(2500)
+                    if(generation==tag&&connected&&receipt.closeUncertain())
+                        event("uncertain",JSONObject())
+                    return
+                }
+            }catch(e:Exception){if(e is CancellationException)throw e}
+            delay(5000)
+        }
+    }
     private fun send(type:String,body:JSONObject):String{
-        if(!connected||pending.isNotEmpty())throw RemoteProblem("El kernel no está disponible o ya está ejecutando código.")
+        if(!connected||receipt.pending.isNotEmpty())throw RemoteProblem("El kernel no está disponible o ya está ejecutando código.")
         val msg=id()
         val header=JSONObject().put("msg_id",msg).put("msg_type",type).put("session",session).put("version","5.3")
             .put("date",Instant.now().toString()).put("username","cuaderno")
@@ -93,8 +111,7 @@ internal class Jupyter(private val api:Api,private val owner:CoroutineScope,priv
     fun run(code:String){
         val spec=JSONObject().put("code",code).put("silent",false).put("store_history",true)
             .put("user_expressions",JSONObject()).put("allow_stdin",false).put("stop_on_error",true)
-        reply=false;failed=false;idle=false
-        pending=send("execute_request",spec)
+        receipt.begin(send("execute_request",spec))
     }
     fun complete(code:String,at:Int){completing=send("complete_request",JSONObject().put("code",code).put("cursor_pos",at))}
     private fun receive(obj:JSONObject) {
@@ -103,22 +120,22 @@ internal class Jupyter(private val api:Api,private val owner:CoroutineScope,priv
         val c=obj.optJSONObject("content")?:return
         if(mid.isBlank()||awaitingRestart)return
         if(mid==completing&&type=="complete_reply"){completing="";event(type,c);return}
-        if(mid!=pending)return
+        if(!receipt.accept(mid,obj.optJSONObject("header")?.optString("msg_id").orEmpty()))return
         when(type){
-            "execute_reply"->{reply=true;failed=failed||c.optString("status")!="ok";event(type,c)}
-            "status"->if(c.optString("execution_state")=="idle")idle=true
-            "error"->{failed=true;event(type,c)}
+            "execute_reply"->{receipt.replied(c.optString("status")=="ok");event(type,c)}
+            "status"->if(c.optString("execution_state")=="idle")receipt.idle()
+            "error"->{receipt.failed();event(type,c)}
             "stream","execute_input","execute_result","display_data","clear_output","update_display_data"->event(type,c)
             "input_request","colab_request"->event("needs_ui",JSONObject())
         }
-        if(reply&&idle){pending="";event(if(failed)"error_end" else "done",JSONObject())}
+        receipt.completion()?.let{reconcile?.cancel();event(it,JSONObject())}
     }
     suspend fun fresh():Proxy {
         val current=link?:throw RemoteProblem("No hay un entorno activo.")
         if(Instant.now().plusSeconds(50).isBefore(current.until))return current
         val p=api.proxy(machine);link=p;return p
     }
-    suspend fun interrupt(){if(pending.isNotEmpty())api.remote(fresh(),"api/kernels/"+kernel+"/interrupt","POST")}
+    suspend fun interrupt(){if(receipt.pending.isNotEmpty())api.remote(fresh(),"api/kernels/"+kernel+"/interrupt","POST")}
     suspend fun restart(){
         awaitingRestart=true
         try{api.remote(fresh(),"api/kernels/"+kernel+"/restart","POST")}
@@ -130,7 +147,7 @@ internal class Jupyter(private val api:Api,private val owner:CoroutineScope,priv
         if(kernel.isNotEmpty())api.remote(fresh(),"api/kernels/"+kernel,"DELETE")
         detach();kernel="";machine="";link=null
     }
-    fun detach(){generation++;renew?.cancel();channel?.close(1000,null);channel=null;ready=false;pending="";completing=""}
+    fun detach(){generation++;renew?.cancel();reconcile?.cancel();channel?.close(1000,null);channel=null;ready=false;receipt.clear();completing=""}
     companion object{
         fun unpack(bytes:ByteArray):String{
             require(bytes.size in 9..12582912)
