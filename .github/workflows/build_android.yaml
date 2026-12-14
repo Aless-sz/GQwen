@@ -55,7 +55,43 @@ jobs:
           cp "$so" app/src/main/jniLibs/arm64-v8a/
           sha256sum "$so"
       - name: Compile and unit tests
-        run: bash ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest --stacktrace
+        run: bash ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest --stacktrace
+      - name: Verify new unit tests ran
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for name, expected in [('GgufPilotSpecTest',3),('GgufInstallerTest',7)]:
+              matches=list(Path('app/build/test-results/testDebugUnitTest').glob(f'TEST-*{name}.xml'))
+              assert len(matches)==1, name
+              root=ET.parse(matches[0]).getroot()
+              assert int(root.attrib['tests'])==expected, root.attrib
+              assert all(int(root.attrib.get(k,0))==0 for k in ('failures','errors','skipped')),root.attrib
+              print(name, expected, 'passed')
+          PY
+      - name: Inspect APK packaging and signature
+        run: |
+          set -euo pipefail
+          apk=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)
+          test -f "$apk"
+          python3 - "$apk" <<'PY'
+          import hashlib, zipfile, sys
+          from pathlib import Path
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              so=z.read('lib/arm64-v8a/libgqwen.so')
+              assert hashlib.sha256(so).digest()==hashlib.sha256(Path('gguf-native/bin/libgqwen.so').read_bytes()).digest()
+              assert any(n.endswith('/liblitertlm_jni.so') for n in z.namelist())
+              assert 'assets/licenses/gqwen-llama.txt' in z.namelist()
+              assert not any(n.endswith(('.gguf','.litertlm')) for n in z.namelist())
+              print('Native backend, LiteRT and license packaged; no model weights.')
+          PY
+          sdk=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -1)
+          "$sdk/apksigner" verify --verbose --print-certs "$apk"
+          "$sdk/aapt" dump badging "$apk" | grep -E '^package:|^native-code:'
+          "$sdk/aapt" dump xmltree "$apk" AndroidManifest.xml > /tmp/gallery-pilot-manifest.txt
+          grep -A 10 'com.alesssz.gqwen.InferenceService' /tmp/gallery-pilot-manifest.txt
+      - name: Android isolated-service regression (no weights)
+        run: bash gguf-native/test-android.sh
       - name: Hash debug APK
         run: sha256sum app/build/outputs/apk/debug/*.apk > app/build/outputs/apk/debug/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4

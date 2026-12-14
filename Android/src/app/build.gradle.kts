@@ -66,7 +66,14 @@ android {
     compose = true
     buildConfig = true
   }
-  packaging { jniLibs { pickFirsts.add("**/liblitertlm_jni.so") } }
+  packaging {
+    jniLibs {
+      pickFirsts.add("**/liblitertlm_jni.so")
+      // The native pilot is already stripped by the pinned NDK build.
+      // Keep the exact verified bytes for the APK integrity check.
+      keepDebugSymbols.add("**/libgqwen.so")
+    }
+  }
 }
 
 kotlin {

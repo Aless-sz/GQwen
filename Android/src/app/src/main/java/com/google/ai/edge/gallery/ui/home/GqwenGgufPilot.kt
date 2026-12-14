@@ -39,6 +39,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alesssz.gqwen.GgufPilotSpec
+import com.alesssz.gqwen.GgufInstaller
 import com.alesssz.gqwen.InferenceService
 import com.google.ai.edge.gallery.ui.modelmanager.ModelManagerViewModel
 import kotlinx.coroutines.CancellationException
@@ -46,10 +47,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.resume
+import java.io.File
+import java.util.concurrent.atomic.AtomicLong
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 
 private fun resourcesOk(context: Context, adapter: Boolean, initial: Boolean): Boolean {
   val am = context.getSystemService(ActivityManager::class.java)
@@ -157,13 +163,67 @@ fun GqwenGgufPilot(modelManager: ModelManagerViewModel) {
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val scope = rememberCoroutineScope()
   var expanded by remember { mutableStateOf(false) }
-  var model by remember { mutableStateOf<Uri?>(null) }
-  var adapter by remember { mutableStateOf<Uri?>(null) }
+  // noBackupFilesDir is private and excluded from automatic app backup.
+  val directory = remember(context) { File(context.noBackupFilesDir, "gqwen-pilot-v01") }
+  fun installed(lora: Boolean): Uri? {
+    val f = GgufInstaller.destination(directory, lora)
+    val size = if (lora) GgufPilotSpec.LORA_BYTES else GgufPilotSpec.BASE_BYTES
+    return if (f.isFile && f.length() == size) Uri.fromFile(f) else null
+  }
+  var model by remember { mutableStateOf(installed(false)) }
+  var adapter by remember { mutableStateOf(installed(true)) }
   var prompt by remember { mutableStateOf("") }
   var result by remember { mutableStateOf("") }
   var job by remember { mutableStateOf<Job?>(null) }
+  var installing by remember { mutableStateOf(false) }
+  val bytesWritten = remember { AtomicLong(0) }
+  var installBytes by remember { mutableStateOf(0L) }
+  var installTotal by remember { mutableStateOf(0L) }
+  fun install(loraUri: Uri?) {
+    if (job != null) return
+    val isLora = loraUri != null
+    installTotal = if (isLora) GgufPilotSpec.LORA_BYTES else GgufPilotSpec.BASE_BYTES
+    bytesWritten.set(0)
+    installBytes = 0
+    installing = true
+    result = if (isLora) "Importando LoRA privado…" else "Descargando modelo base verificado…"
+    job = scope.launch {
+      try {
+        val task = currentCoroutineContext()[Job] ?: error("Missing job")
+        val file = withContext(Dispatchers.IO) {
+          val cancelled = java.util.function.BooleanSupplier { !task.isActive }
+          val progress = java.util.function.LongConsumer { bytesWritten.set(it) }
+          if (loraUri == null) {
+            GgufInstaller.downloadBase(directory, cancelled, progress)
+          } else {
+            val input = context.contentResolver.openInputStream(loraUri) ?: error("Archivo no disponible")
+            input.use { GgufInstaller.importLora(it, directory, cancelled, progress) }
+          }
+        }
+        if (isLora) adapter = Uri.fromFile(file) else model = Uri.fromFile(file)
+        result = "Instalación verificada por SHA-256. Archivo privado disponible sin internet."
+      } catch (e: CancellationException) {
+        result = "Instalación cancelada. El archivo final previo no se reemplazó."
+        throw e
+      } catch (_: Exception) {
+        result = "No se pudo instalar: revisa conexión (solo descarga), espacio, tamaño y archivo. Se conserva cualquier archivo previo."
+      } finally {
+        installing = false
+        job = null
+      }
+    }
+  }
+  LaunchedEffect(installing) {
+    while (installing) {
+      installBytes = bytesWritten.get()
+      delay(250)
+    }
+  }
   val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { model = it ?: model }
   val loraPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { adapter = it ?: adapter }
+  val privateLoraPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null) install(uri)
+  }
   DisposableEffect(lifecycle) {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_STOP) job?.cancel()
@@ -174,10 +234,19 @@ fun GqwenGgufPilot(modelManager: ModelManagerViewModel) {
   val arm64 = Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a"
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     OutlinedButton(onClick = { expanded = !expanded }, enabled = job == null) {
-      Text("GGUF · GQwen (experimental)")
+      Text("GQwen Intelligence · GGUF (experimental)")
     }
     if (expanded) {
-      Text("CPU aislada · Gemma E4B Q4_K_M del laboratorio · LoRA v0.3 opcional. Sin copia ni descarga automática.", style = MaterialTheme.typography.bodySmall)
+      Text("CPU aislada · Gemma E4B Q4_K_M del laboratorio · LoRA v0.3 opcional. Instalación manual o descarga explícita; sin cuenta ni descarga automática.", style = MaterialTheme.typography.bodySmall)
+      OutlinedButton(onClick = { install(null) }, enabled = arm64 && job == null) {
+        Text("Descargar o verificar base · 4,98 GB")
+      }
+      OutlinedButton(onClick = { privateLoraPicker.launch(arrayOf("*/*")) }, enabled = arm64 && job == null) {
+        Text("Instalar LoRA privado · Drive o archivo · 34,9 MB")
+      }
+      if (installing) {
+        Text("Transferidos: ${installBytes / GgufPilotSpec.MIB} / ${installTotal / GgufPilotSpec.MIB} MiB. Mantén esta pantalla abierta.")
+      }
       Text("Contexto 2048 · máximo 384 tokens · 4 hilos. No es todavía el chat híbrido ni una medición comparable con LiteRT-LM.", style = MaterialTheme.typography.bodySmall)
       if (!arm64) Text("Este piloto requiere ARM64.")
       OutlinedButton(onClick = { modelPicker.launch(arrayOf("*/*")) }, enabled = arm64 && job == null) {
@@ -225,7 +294,7 @@ fun GqwenGgufPilot(modelManager: ModelManagerViewModel) {
             }
           }
         }) { Text("Probar CPU local") }
-      if (job != null) OutlinedButton(onClick = { job?.cancel() }) { Text("Cancelar") }
+      if (job != null) OutlinedButton(onClick = { job?.cancel() }) { Text(if (installing) "Cancelar instalación" else "Cancelar prueba") }
       if (result.isNotEmpty()) Text(result)
     }
   }
