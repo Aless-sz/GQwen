@@ -37,7 +37,7 @@ def start(package):
     print(sh('am','start','-W','-n',package+'/com.alesssz.cuaderno.online.MainActivity'))
     time.sleep(1.5)
 def main():
-    pkg="com.alesssz.cuaderno.online.test"
+    pkg="com.alesssz.cuaderno.online.v2.test"
     start(pkg)
     find("Conectar");photo('01-editor')
     tap("Código 1");sh("input","text","x=347*29");time.sleep(1.2);find("x=347*29");photo("02-python")
