@@ -17,7 +17,40 @@ import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.text.style.TextAlign
+import android.content.ClipData
+import android.content.ClipboardManager
+import com.google.ai.edge.gallery.R
+import com.google.ai.edge.gallery.ui.common.SendButton
+import com.google.ai.edge.gallery.ui.common.chat.ChatMessageText
+import com.google.ai.edge.gallery.ui.common.chat.ChatSide
+import com.google.ai.edge.gallery.ui.common.chat.MessageBodyText
+import com.google.ai.edge.gallery.ui.common.chat.MessageBubbleShape
+import com.google.ai.edge.gallery.ui.common.chat.MessageSender
+import com.google.ai.edge.gallery.ui.theme.customColors
+import com.google.ai.edge.gallery.ui.theme.emptyStateTitle
+import com.google.ai.edge.gallery.ui.theme.emptyStateContent
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -194,6 +227,7 @@ fun GqwenGgufPilot(
   var prompt by remember { mutableStateOf("") }
   var result by remember { mutableStateOf("") }
   var chatOpen by remember { mutableStateOf(false) }
+  var showChatMenu by remember { mutableStateOf(false) }
   val turns = remember { mutableStateListOf<Pair<String, String>>() }
   var activeQuestion by remember { mutableStateOf("") }
   var job by remember { mutableStateOf<Job?>(null) }
@@ -311,13 +345,13 @@ fun GqwenGgufPilot(
     }
     BackHandler { back() }
     Column(
-      modifier = Modifier.fillMaxSize().imePadding().padding(16.dp),
+      modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding().navigationBarsPadding().imePadding().padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { back() }) { Text("‹ Volver") }
+        IconButton(onClick = { back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Volver") }
         Text("AI Chat · GGUF", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-        if (chatOpen) TextButton(onClick = { chatOpen = false }, enabled = job == null) { Text("+ LoRA") }
+
       }
       if (!chatOpen) {
         Column(
@@ -374,36 +408,87 @@ fun GqwenGgufPilot(
           ) { Text("Iniciar chat") }
         }
       } else {
-        Text("Gemma E4B · CPU · " + if (adapter != null) "LoRA seleccionado" else "Sin LoRA")
-        Text("Experimental: cada consulta es independiente; el historial visible no se envía al modelo.", style = MaterialTheme.typography.bodySmall)
+        Text(
+          "Gemma E4B · CPU · " + if (adapter != null) "LoRA seleccionado" else "Sin LoRA",
+          style = MaterialTheme.typography.labelLarge,
+          modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
+        Text("Experimental · consultas independientes", style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
         val scroll = rememberScrollState()
         LaunchedEffect(turns.size, activeQuestion, result) { scroll.animateScrollTo(scroll.maxValue) }
-        Column(
-          Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),
-          verticalArrangement = Arrangement.spacedBy(12.dp),
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+          if (turns.isEmpty() && activeQuestion.isEmpty()) {
+            Column(
+              Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.inversePrimary.copy(alpha = 0.35f)))),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.Center,
+            ) {
+              Text("AI Chat · GGUF", style = emptyStateTitle, textAlign = TextAlign.Center)
+              Text("Conversa con GQwen en tu dispositivo, sin internet. Cada consulta es independiente.",
+                style = emptyStateContent, textAlign = TextAlign.Center, modifier = Modifier.padding(20.dp))
+            }
+          }
+          Column(
+            Modifier.fillMaxSize().verticalScroll(scroll),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            for ((question, answer) in turns) {
+              GgufUserMessage(question, Modifier.align(Alignment.End))
+              val message = remember(answer) { ChatMessageText(content = answer, side = ChatSide.AGENT) }
+              MessageSender(message, agentName = "Modelo en CPU")
+              MessageBodyText(message = message, inProgress = false, horizontalPadding = 0.dp)
+              TextButton(onClick = {
+                context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("GQwen", answer))
+              }) { Text("Copiar") }
+            }
+            if (activeQuestion.isNotEmpty()) GgufUserMessage(activeQuestion, Modifier.align(Alignment.End))
+            if (result.isNotEmpty()) Text(result)
+          }
+        }
+        Card(
+          shape = RoundedCornerShape(24.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+          modifier = Modifier.fillMaxWidth(),
         ) {
-          for ((question, answer) in turns) {
-            Card(Modifier.align(Alignment.End), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-              Text(question, Modifier.padding(12.dp))
+          Column(Modifier.fillMaxWidth().padding(8.dp)) {
+            TextField(
+              value = prompt, onValueChange = { prompt = it.take(4096) },
+              placeholder = { Text("Escribe un mensaje") }, enabled = job == null,
+              modifier = Modifier.fillMaxWidth(), maxLines = 4,
+              colors = TextFieldDefaults.colors(
+                focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                disabledContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
+              ),
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+              Box {
+                IconButton(onClick = { showChatMenu = true }, enabled = job == null) {
+                  Icon(Icons.Outlined.Add, contentDescription = "Añadir o configurar")
+                }
+                DropdownMenu(expanded = showChatMenu, onDismissRequest = { showChatMenu = false }) {
+                  DropdownMenuItem(text = { Text("Instalar o cambiar LoRA") }, onClick = {
+                    showChatMenu = false
+                    chatOpen = false
+                  })
+                  DropdownMenuItem(text = { Text("Nuevo chat") }, onClick = {
+                    showChatMenu = false
+                    turns.clear()
+                    prompt = ""
+                    result = ""
+                  })
+                }
+              }
+              Spacer(Modifier.weight(1f))
+              if (job != null) IconButton(onClick = { job?.cancel() },
+                colors = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                Icon(Icons.Rounded.Stop, contentDescription = "Detener")
+              } else SendButton(onClick = { submit() }, enabled = arm64 && model != null && GgufPilotSpec.validPrompt(prompt))
             }
-            Text(answer, Modifier.padding(8.dp))
           }
-          if (activeQuestion.isNotEmpty()) {
-            Card(Modifier.align(Alignment.End), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-              Text(activeQuestion, Modifier.padding(12.dp))
-            }
-          }
-          if (result.isNotEmpty()) Text(result)
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          OutlinedTextField(
-            value = prompt, onValueChange = { prompt = it.take(4096) },
-            placeholder = { Text("Escribe un mensaje") }, enabled = job == null,
-            modifier = Modifier.weight(1f), maxLines = 4,
-          )
-          if (job != null) Button(onClick = { job?.cancel() }) { Text("Detener") }
-          else Button(onClick = { submit() }, enabled = arm64 && model != null && GgufPilotSpec.validPrompt(prompt)) { Text("Enviar") }
-        }
+
       }
     }
     return
@@ -451,4 +536,18 @@ private fun GgufTransferProgress(bytes: Long, total: Long, onCancel: () -> Unit)
   Text("${(fraction * 100).toInt()} % · ${bytes / GgufPilotSpec.MIB} / ${total / GgufPilotSpec.MIB} MiB")
   Text("Transfiriendo o verificando. Mantén esta pantalla abierta.", style = MaterialTheme.typography.bodySmall)
   TextButton(onClick = onCancel) { Text("Cancelar") }
+}
+
+@Composable
+private fun GgufUserMessage(question: String, modifier: Modifier = Modifier) {
+  val message = remember(question) { ChatMessageText(content = question, side = ChatSide.USER) }
+  Column(modifier = modifier.widthIn(max = 320.dp), horizontalAlignment = Alignment.End) {
+    MessageSender(message)
+    Box(
+      Modifier.clip(MessageBubbleShape(radius = dimensionResource(R.dimen.chat_bubble_corner_radius)))
+        .background(MaterialTheme.customColors.userBubbleBgColor)
+    ) {
+      MessageBodyText(message = message, inProgress = false)
+    }
+  }
 }
