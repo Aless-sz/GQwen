@@ -175,6 +175,61 @@ private fun Cell(lab:Lab,i:Int,light:Boolean){
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun NavigationPanel(lab:Lab,close:()->Unit,select:(String)->Unit){
+    val colors=MaterialTheme.colorScheme
+    ModalDrawerSheet(
+        modifier=Modifier.widthIn(max=320.dp),
+        drawerContainerColor=colors.surface,
+        drawerShape=RoundedCornerShape(topEnd=24.dp,bottomEnd=24.dp)
+    ){
+        Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal=12.dp)){
+            Row(Modifier.fillMaxWidth().padding(top=12.dp,bottom=8.dp),verticalAlignment=Alignment.CenterVertically){
+                Text("co",color=colors.primary,fontWeight=FontWeight.Black,fontSize=32.sp,letterSpacing=(-2).sp)
+                Column(Modifier.weight(1f).padding(start=12.dp)){
+                    Text("Cuaderno",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
+                    Text("Online · 0.2.2",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                }
+                IconButton(close){Icon(Icons.Default.Close,"Cerrar menú lateral")}
+            }
+            Surface(shape=RoundedCornerShape(16.dp),color=colors.surfaceContainer,modifier=Modifier.fillMaxWidth()){
+                Column(Modifier.padding(14.dp)){
+                    Text(lab.title,maxLines=2,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Medium)
+                    Text(lab.saving,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    Text(when{
+                        lab.live->"En línea · Colab"
+                        lab.reconnecting->"Reconectando…"
+                        lab.activeKernel->"Kernel sin canal"
+                        lab.colabOK->"Cuenta vinculada"
+                        else->"Sin conexión"
+                    },style=MaterialTheme.typography.labelMedium,color=colors.primary)
+                    lab.account?.let{Text("Plan "+it.tier+" · "+it.machines.size+" entornos",style=MaterialTheme.typography.bodySmall)}
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text("CUADERNO",Modifier.padding(start=12.dp,bottom=4.dp),style=MaterialTheme.typography.labelMedium,color=colors.onSurfaceVariant)
+            listOf("Archivo" to Icons.Default.List,"Editar" to Icons.Default.Edit,"Índice" to Icons.Default.Menu,"Insertar" to Icons.Default.Add).forEach{(name,icon)->
+                NavigationDrawerItem(label={Text(name)},selected=false,onClick={select(name)},icon={Icon(icon,null)})
+            }
+            HorizontalDivider(Modifier.padding(vertical=8.dp))
+            Text("SERVICIOS",Modifier.padding(start=12.dp,bottom=4.dp),style=MaterialTheme.typography.labelMedium,color=colors.onSurfaceVariant)
+            listOf("Conexión" to Icons.Default.Refresh,"Entorno" to Icons.Default.Info,"Google Drive" to Icons.Default.List).forEach{(name,icon)->
+                NavigationDrawerItem(label={Text(name)},selected=false,onClick={select(name)},icon={Icon(icon,null)})
+            }
+            HorizontalDivider(Modifier.padding(vertical=8.dp))
+            Text("PREFERENCIAS",Modifier.padding(start=12.dp,bottom=4.dp),style=MaterialTheme.typography.labelMedium,color=colors.onSurfaceVariant)
+            NavigationDrawerItem(label={Text("Configuración")},selected=false,onClick={select("Configuración")},icon={Icon(Icons.Default.Settings,null)})
+            NavigationDrawerItem(label={Text("Privacidad y secretos")},selected=false,onClick={select("Privacidad y secretos")},icon={Icon(Icons.Default.Lock,null)})
+            Spacer(Modifier.height(12.dp))
+            val uri=LocalUriHandler.current
+            TextButton({close();runCatching{uri.openUri("https://colab.research.google.com/")}},Modifier.fillMaxWidth()){Text("Abrir Colab oficial")}
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 internal fun NotebookScreen(lab:Lab,login:(Access)->Unit){
     val light=lab.theme==1||(lab.theme==0&&!isSystemInDarkTheme())
     val black=lab.theme==3
@@ -185,11 +240,18 @@ internal fun NotebookScreen(lab:Lab,login:(Access)->Unit){
     MaterialTheme(colorScheme=palette){
         val list=rememberLazyListState()
         val focus=LocalFocusManager.current
+        val drawer=rememberDrawerState(DrawerValue.Closed)
+        val scope=rememberCoroutineScope()
         LaunchedEffect(lab.scroll){if(lab.scroll>0&&lab.selected<lab.book.size)list.animateScrollToItem(lab.selected)}
+        ModalNavigationDrawer(drawerState=drawer,gesturesEnabled=drawer.isOpen,drawerContent={
+            NavigationPanel(lab,close={scope.launch{drawer.close()}},select={name->
+                scope.launch{drawer.close();lab.sheet=name}
+            })
+        }){
         Surface(color=palette.background,modifier=Modifier.fillMaxSize()){
             Column(Modifier.safeDrawingPadding().imePadding()){
                 Row(Modifier.padding(horizontal=4.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
-                    IconButton({lab.sheet="Menú"}){Icon(Icons.Default.Menu,"Menú")}
+                    IconButton({focus.clearFocus();scope.launch{drawer.open()}}){Icon(Icons.Default.Menu,"Menú")}
                     Text("co",color=palette.primary,fontWeight=FontWeight.Black,fontSize=25.sp,letterSpacing=(-2).sp)
                     Column(Modifier.weight(1f).clickable{lab.sheet="Cambiar nombre"}.padding(horizontal=10.dp)){
                         Text(lab.title,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold)
@@ -229,6 +291,7 @@ internal fun NotebookScreen(lab:Lab,login:(Access)->Unit){
                     IconButton({lab.sheet="Entorno"}){Icon(Icons.Default.MoreVert,"Entorno")}
                 }
             }
+        }
         }
         Panels(lab,login)
         if(lab.question.isNotEmpty()){
