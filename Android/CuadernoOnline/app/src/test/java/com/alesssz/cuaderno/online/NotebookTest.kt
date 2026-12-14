@@ -55,6 +55,43 @@ class NotebookTest {
         assertEquals("/opaque/api/contents/Mi%20carpeta/cuaderno%20%231.ipynb",r.url.encodedPath)
         assertThrows(RemoteProblem::class.java){p.request("/api/contents/../etc")}
     }
+    @Test fun receiptSurvivesDisconnectAndRejectsDuplicates(){
+        val r=ExecutionReceipt()
+        r.begin("request-1")
+        assertTrue(r.accept("request-1","first"))
+        assertFalse(r.accept("other","second"))
+        r.disconnected()
+        assertEquals("request-1",r.pending)
+        assertFalse(r.accept("request-1","first"))
+        assertTrue(r.accept("request-1","second"))
+        r.replied(true)
+        assertNull(r.completion())
+        r.idle()
+        assertEquals("recovered_done",r.completion())
+        assertEquals("",r.pending)
+    }
+    @Test fun receiptNeverClaimsSuccessForMissingReply(){
+        val r=ExecutionReceipt()
+        r.begin("request-1")
+        assertFalse(r.closeUncertain())
+        r.disconnected()
+        r.idle()
+        assertNull(r.completion())
+        assertTrue(r.closeUncertain())
+        assertEquals("",r.pending)
+    }
+    @Test fun receiptErrorAndNormalCompletion(){
+        val r=ExecutionReceipt()
+        r.begin("request-1")
+        r.idle()
+        r.replied(true)
+        assertEquals("done",r.completion())
+        r.begin("request-2")
+        r.failed()
+        r.replied(true)
+        r.idle()
+        assertEquals("error_end",r.completion())
+    }
     @Test fun noExecutionWithoutARealChannel(){
         val api=Api("")
         val scope=kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
