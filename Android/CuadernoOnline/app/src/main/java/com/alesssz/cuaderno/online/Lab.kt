@@ -317,6 +317,7 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
                         if(live)return@launch
                     }catch(e:Exception){if(e is CancellationException)throw e}
                 }
+                stopTransfer()
                 status="No se recuperó el canal. Comprueba la sesión; no se repitió código."
             }finally{reconnecting=false}
         }
@@ -324,7 +325,7 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
     fun stop()=task("Solicitando interrupción…"){seq.clear();channel().interrupt()}
     fun restart()=task("Reiniciando kernel…"){
         seq.clear()
-        channel().restart();running=-1;live=false
+        cancelReconnect();channel().restart();running=-1;live=false;stopTransfer()
     }
     fun end()=task("Cerrando kernel…"){
         cancelReconnect();jp?.closeKernel();stopTransfer();forget();activeKernel=false;live=false;remote=null;dir="";running=-1;seq.clear()
