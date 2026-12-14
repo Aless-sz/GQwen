@@ -68,6 +68,27 @@ private fun Results(out:Out) {
         image?.let{ Image(it,"Imagen de salida",Modifier.fillMaxWidth().heightIn(max=520.dp)) }
     }
 }
+/** Two overlapping outlined sheets, without an extra icon dependency. */
+@Composable
+private fun CopyGlyph(label:String,enabled:Boolean=true){
+    val color=LocalContentColor.current.copy(alpha=if(enabled)1f else 0.38f)
+    Canvas(Modifier.size(20.dp).semantics{contentDescription=label}){
+        val unit=size.width/24f
+        val rear=Path().apply{
+            moveTo(5f*unit,17f*unit);lineTo(3f*unit,17f*unit)
+            quadraticBezierTo(2f*unit,17f*unit,2f*unit,15f*unit)
+            lineTo(2f*unit,4f*unit);quadraticBezierTo(2f*unit,2f*unit,4f*unit,2f*unit)
+            lineTo(15f*unit,2f*unit);quadraticBezierTo(17f*unit,2f*unit,17f*unit,4f*unit)
+            lineTo(17f*unit,5f*unit)
+        }
+        val stroke=androidx.compose.ui.graphics.drawscope.Stroke(width=1.65f*unit,cap=StrokeCap.Round,join=StrokeJoin.Round)
+        drawPath(rear,color,style=stroke)
+        drawRoundRect(color,topLeft=androidx.compose.ui.geometry.Offset(7f*unit,7f*unit),
+            size=androidx.compose.ui.geometry.Size(15f*unit,15f*unit),
+            cornerRadius=androidx.compose.ui.geometry.CornerRadius(2.5f*unit),style=stroke)
+    }
+}
+
 @Composable
 private fun Cell(lab:Lab,i:Int,light:Boolean){
     val b=lab.book
@@ -77,6 +98,9 @@ private fun Cell(lab:Lab,i:Int,light:Boolean){
     val color=MaterialTheme.colorScheme
     val edge by animateColorAsState(if(current)color.primary else color.outlineVariant,label="Borde")
     var preview by remember(b,i){mutableStateOf(false)}
+    var menu by remember(b,i){mutableStateOf(false)}
+    var codeVisible by remember(b,i){mutableStateOf(true)}
+    var outputVisible by remember(b,i){mutableStateOf(true)}
     val lexer=remember(light){PythonColors(light)}
     val context=LocalContext.current
     fun copyText(value:String){
@@ -96,6 +120,15 @@ private fun Cell(lab:Lab,i:Int,light:Boolean){
             lab.status="Copiado"
         }catch(e:Exception){lab.status="No se pudo copiar el texto."}
     }
+    fun insertHere(type:String,above:Boolean){
+        lab.action{
+            val index=if(above)i else i+1
+            b.insert(index,type);lab.moveTo(index)
+        }
+    }
+    fun confirmDelete(){
+        lab.confirm("¿Eliminar la celda "+(i+1)+" del borrador?"){lab.remove(i)}
+    }
     val style=TextStyle(fontFamily=if(code)FontFamily.Monospace else FontFamily.SansSerif,
         color=color.onSurface,fontSize=lab.font.sp,lineHeight=(lab.font+7).sp)
     Surface(shape=RoundedCornerShape(19.dp),color=color.surfaceContainer,
@@ -104,20 +137,53 @@ private fun Cell(lab:Lab,i:Int,light:Boolean){
             Row(Modifier.fillMaxWidth().padding(start=3.dp,end=2.dp),verticalAlignment=Alignment.CenterVertically){
                 if(code){
                     IconButton(onClick={if(lab.running==i)lab.stop() else lab.run(listOf(i))},enabled=lab.running<0||lab.running==i){
-                        if(lab.running==i)Text("■",color=color.error)
+                        if(lab.running==i)Box(Modifier.size(15.dp).clip(RoundedCornerShape(2.dp)).background(color.error).semantics{contentDescription="Interrumpir celda "+(i+1)})
                         else Icon(Icons.Default.PlayArrow,"Ejecutar celda "+(i+1),Modifier.clip(CircleShape).background(color.primary).padding(3.dp).size(20.dp),tint=color.onPrimary)
                     }
-                } else TextButton(onClick={preview=!preview}){Text(if(preview)"Editar" else "Vista")}
+                } else IconButton(onClick={preview=!preview}){Icon(if(preview)Icons.Default.Edit else Icons.Default.Check,if(preview)"Editar texto" else "Vista de texto")}
                 Text(if(code)"[ "+b.at(i).optInt("execution_count",-1).let{if(it<0)" " else it.toString()}+" ]" else "Texto",
                     Modifier.weight(1f).clickable{lab.selected=i},fontFamily=FontFamily.Monospace,color=color.onSurfaceVariant,fontSize=13.sp,maxLines=1)
-                if(i>0)IconButton({lab.shift(i,-1)},enabled=lab.editable){Icon(Icons.Default.KeyboardArrowUp,"Subir celda")}
-                if(i+1<b.size)IconButton({lab.shift(i,1)},enabled=lab.editable){Icon(Icons.Default.KeyboardArrowDown,"Bajar celda")}
-                IconButton({lab.selected=i;lab.sheet="Celda"}){Icon(Icons.Default.MoreVert,"Opciones de celda "+(i+1))}
+                IconButton({copyText(source)},enabled=source.isNotEmpty()){CopyGlyph(if(code)"Copiar código" else "Copiar texto",source.isNotEmpty())}
+                if(i>0)IconButton({lab.shift(i,-1)},enabled=lab.editable){Icon(Icons.Default.KeyboardArrowUp,"Subir celda",Modifier.size(20.dp))}
+                if(i+1<b.size)IconButton({lab.shift(i,1)},enabled=lab.editable){Icon(Icons.Default.KeyboardArrowDown,"Bajar celda",Modifier.size(20.dp))}
+                IconButton(::confirmDelete,enabled=lab.editable){Icon(Icons.Default.Delete,"Eliminar celda "+(i+1),Modifier.size(20.dp))}
+                Box{
+                    IconButton({lab.selected=i;menu=true}){Icon(Icons.Default.MoreVert,"Opciones de celda "+(i+1),Modifier.size(20.dp))}
+                    DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
+                        if(code){
+                            DropdownMenuItem(text={Text("Ejecutar celda")},enabled=lab.editable,onClick={menu=false;lab.run(listOf(i))})
+                            DropdownMenuItem(text={Text("Ejecutar hasta aquí")},enabled=lab.editable,onClick={
+                                menu=false;lab.confirm("¿Ejecutar todas las celdas de código hasta esta?"){lab.run((0..i).toList())}
+                            })
+                            DropdownMenuItem(text={Text("Ejecutar desde aquí")},enabled=lab.editable,onClick={
+                                menu=false;lab.confirm("¿Ejecutar desde esta celda hasta el final?"){lab.run((i until b.size).toList())}
+                            })
+                            HorizontalDivider()
+                        }
+                        DropdownMenuItem(text={Text("Insertar código arriba")},enabled=lab.editable,onClick={menu=false;insertHere("code",true)})
+                        DropdownMenuItem(text={Text("Insertar código abajo")},enabled=lab.editable,onClick={menu=false;insertHere("code",false)})
+                        DropdownMenuItem(text={Text("Insertar texto arriba")},enabled=lab.editable,onClick={menu=false;insertHere("markdown",true)})
+                        DropdownMenuItem(text={Text("Insertar texto abajo")},enabled=lab.editable,onClick={menu=false;insertHere("markdown",false)})
+                        DropdownMenuItem(text={Text("Duplicar celda")},enabled=lab.editable,onClick={
+                            menu=false;lab.action{b.insert(i+1,b.at(i).getString("cell_type"),source);lab.moveTo(i+1)}
+                        })
+                        HorizontalDivider()
+                        DropdownMenuItem(text={Text(if(codeVisible)"Ocultar contenido" else "Mostrar contenido")},onClick={menu=false;codeVisible=!codeVisible})
+                        if(code){
+                            DropdownMenuItem(text={Text(if(outputVisible)"Ocultar salida" else "Mostrar salida")},onClick={menu=false;outputVisible=!outputVisible})
+                            DropdownMenuItem(text={Text("Eliminar salida")},enabled=lab.editable,onClick={
+                                menu=false;lab.confirm("¿Eliminar únicamente la salida de esta celda?"){lab.action{b.clear(i)}}
+                            })
+                            DropdownMenuItem(text={Text("Autocompletar código")},enabled=lab.live&&lab.editable,onClick={menu=false;lab.complete(i)})
+                        }
+                        HorizontalDivider()
+                        DropdownMenuItem(text={Text("Eliminar celda")},enabled=lab.editable,onClick={menu=false;confirmDelete()})
+                    }
+                }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.End){
-                TextButton({copyText(source)},enabled=source.isNotEmpty()){Text(if(code)"Copiar código" else "Copiar texto")}
-            }
-            if(preview&&!code){
+            if(!codeVisible){
+                Spacer(Modifier.height(4.dp))
+            }else if(preview&&!code){
                 Column(Modifier.padding(horizontal=16.dp,vertical=10.dp).clickable{preview=false}){
                     source.lines().take(400).forEach{line->
                         val count = line.takeWhile{it=='#'}.length
@@ -146,12 +212,14 @@ private fun Cell(lab:Lab,i:Int,light:Boolean){
             val outs=remember(b,i,lab.version){if(code)b.out(i) else emptyList()}
             if(outs.isNotEmpty()){
                 HorizontalDivider(color=color.outlineVariant)
-                Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.End){
-                    TextButton({
-                        copyText(b.outputText(i))
-                    }){Text("Copiar salida")}
+                Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically){
+                    IconButton({outputVisible=!outputVisible}){
+                        Icon(if(outputVisible)Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            if(outputVisible)"Ocultar salida" else "Mostrar salida",Modifier.size(20.dp))
+                    }
+                    IconButton({copyText(b.outputText(i))}){CopyGlyph("Copiar salida")}
                 }
-                Column(Modifier.fillMaxWidth().heightIn(max=520.dp).verticalScroll(rememberScrollState()).padding(10.dp)){
+                if(outputVisible)Column(Modifier.fillMaxWidth().heightIn(max=520.dp).verticalScroll(rememberScrollState()).padding(10.dp)){
                     outs.forEach{ Results(it) }
                 }
             }
