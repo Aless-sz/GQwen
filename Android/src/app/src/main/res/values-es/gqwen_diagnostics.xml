@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="gqwen_diag_title">Diagnóstico del dispositivo GQwen</string>
+  <string name="gqwen_diag_scope">Lectura local. Sin cargar modelos, permisos nuevos ni envío de datos desde este panel.</string>
+  <string name="gqwen_diag_refresh">Consultar recursos del dispositivo</string>
+  <string name="gqwen_diag_failed">Recursos del dispositivo no disponibles.</string>
+  <string name="gqwen_diag_unknown">Desconocido</string>
+  <string name="gqwen_diag_reported">Declarada</string>
+  <string name="gqwen_diag_not_reported">No declarada</string>
+  <string name="gqwen_diag_cpu">ABI: %1$s · Procesadores disponibles: %2$d</string>
+  <string name="gqwen_diag_ram">RAM del sistema disponible / total: %1$s / %2$s MiB</string>
+  <string name="gqwen_diag_pss">PSS del proceso actual: %1$s MiB</string>
+  <string name="gqwen_diag_battery">Batería: %1$s · Temperatura de batería: %2$s</string>
+  <string name="gqwen_diag_thermal">Estado térmico Android (0–6): %1$s</string>
+  <string name="gqwen_diag_features">Función Vulkan: %1$s · Función NPU: %2$s</string>
+  <string name="gqwen_diag_unverified">Las funciones declaradas no prueban inferencia GPU o NPU. PSS no incluye otros procesos y puede omitir buffers del acelerador.</string>
+</resources>

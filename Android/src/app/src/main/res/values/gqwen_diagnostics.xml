@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="gqwen_diag_title">GQwen device diagnostics</string>
+  <string name="gqwen_diag_scope">Read-only snapshot. No model loaded, no new permissions, no data sent by this panel.</string>
+  <string name="gqwen_diag_refresh">Read device resources</string>
+  <string name="gqwen_diag_failed">Device resources unavailable.</string>
+  <string name="gqwen_diag_unknown">Unknown</string>
+  <string name="gqwen_diag_reported">Reported</string>
+  <string name="gqwen_diag_not_reported">Not reported</string>
+  <string name="gqwen_diag_cpu">ABI: %1$s · Available processors: %2$d</string>
+  <string name="gqwen_diag_ram">System RAM available / total: %1$s / %2$s MiB</string>
+  <string name="gqwen_diag_pss">Current app process PSS: %1$s MiB</string>
+  <string name="gqwen_diag_battery">Battery: %1$s · Battery temperature: %2$s</string>
+  <string name="gqwen_diag_thermal">Android thermal status (0–6): %1$s</string>
+  <string name="gqwen_diag_features">Vulkan feature: %1$s · NPU feature: %2$s</string>
+  <string name="gqwen_diag_unverified">Feature flags do not prove GPU or NPU inference support. PSS excludes other processes and may omit accelerator buffers.</string>
+</resources>

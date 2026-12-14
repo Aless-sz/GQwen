@@ -33,7 +33,7 @@ android {
   compileSdk { this.version = release(37) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.alesssz.gqwen"
+    applicationId = "com.alesssz.gqwen.gallery"
     minSdk = 31
     targetSdk = 37
     versionCode = 60

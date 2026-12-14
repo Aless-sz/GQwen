@@ -390,6 +390,9 @@ fun SettingsDialog(
             }
           }
 
+          // GQwen: optional, read-only device diagnostics.
+          GqwenDeviceDiagnostics()
+
           // Third party licenses.
           Column(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
             Text(
