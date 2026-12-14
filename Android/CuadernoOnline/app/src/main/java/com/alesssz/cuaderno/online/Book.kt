@@ -39,6 +39,24 @@ internal class Book private constructor(val root:JSONObject) {
         val image=joinText(data?.opt("image/png")).ifEmpty{joinText(data?.opt("image/jpeg"))}
         Out(text.take(100000).replace(Regex("\u001B\\[[0-9;]*[A-Za-z]"),""),image.takeIf{it.length<6*1024*1024}.orEmpty(),type=="error"||o.optString("name")=="stderr")
     }
+    // Copy full stored text rather than the limited on-screen preview.
+    fun outputText(i:Int):String=buildString{
+        for(o in at(i).objects("outputs")){
+            when(o.optString("output_type")){
+                "stream"->append(joinText(o.opt("text")))
+                "error"->{
+                    val trace=o.optJSONArray("traceback")
+                    append(if(trace==null||trace.length()==0)o.optString("evalue") else
+                        (0 until trace.length()).joinToString("\n"){trace.optString(it)})
+                    append('\n')
+                }
+                else->{
+                    val t=joinText(o.optJSONObject("data")?.opt("text/plain"))
+                    if(t.isNotEmpty()){append(t);append('\n')}
+                }
+            }
+        }
+    }.replace(Regex("\u001B\\[[0-9;]*[A-Za-z]"),"")
     fun append(i:Int,type:String,c:JSONObject){
         val cell=at(i)
         if(c.has("execution_count"))cell.put("execution_count",c.opt("execution_count"))
