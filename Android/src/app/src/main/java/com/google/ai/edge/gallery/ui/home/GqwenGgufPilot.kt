@@ -18,6 +18,21 @@ import android.os.PowerManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.Alignment
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
@@ -158,7 +173,11 @@ private suspend fun runPilot(context: Context, model: Uri, adapter: Uri?, q: Str
   }
 
 @Composable
-fun GqwenGgufPilot(modelManager: ModelManagerViewModel) {
+fun GqwenGgufPilot(
+  modelManager: ModelManagerViewModel,
+  standalone: Boolean = false,
+  onBack: () -> Unit = {},
+) {
   val context = LocalContext.current.applicationContext
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val scope = rememberCoroutineScope()
@@ -174,6 +193,9 @@ fun GqwenGgufPilot(modelManager: ModelManagerViewModel) {
   var adapter by remember { mutableStateOf(installed(true)) }
   var prompt by remember { mutableStateOf("") }
   var result by remember { mutableStateOf("") }
+  var chatOpen by remember { mutableStateOf(false) }
+  val turns = remember { mutableStateListOf<Pair<String, String>>() }
+  var activeQuestion by remember { mutableStateOf("") }
   var job by remember { mutableStateOf<Job?>(null) }
   var installing by remember { mutableStateOf(false) }
   val bytesWritten = remember { AtomicLong(0) }
@@ -232,6 +254,143 @@ fun GqwenGgufPilot(modelManager: ModelManagerViewModel) {
     onDispose { lifecycle.removeObserver(observer); job?.cancel() }
   }
   val arm64 = Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a"
+  fun submit() {
+    if (job != null || !GgufPilotSpec.validPrompt(prompt)) return
+          val selected = model ?: return
+          if (!resourcesOk(context, adapter != null, true)) {
+            result = "RAM disponible insuficiente o estado térmico elevado."
+          } else if (!modelManager.tryBeginGgufPilot()) {
+            result = "Cierra el modelo activo de Gallery y vuelve a Ajustes."
+          } else {
+            val selectedAdapter = adapter
+            val question = prompt
+            activeQuestion = question
+            if (standalone) prompt = ""
+            result = "Verificando SHA-256 y ejecutando CPU…"
+            job = scope.launch {
+              try {
+                val r = runPilot(context, selected, selectedAdapter, question)
+                result = when (r.status) {
+                  0, 10 -> (if (r.status == 10) "Respuesta parcial (límite de tokens)\n" else "") +
+                    r.text + "\n\n" + r.tokens + " tokens · " + r.ms + " ms (incluye hash y carga) · " + r.rss + " MiB RSS pico del servicio"
+                  13 -> "Archivo no admitido, SHA-256 incorrecto o proveedor no compatible."
+                  2 -> "Protección de memoria o temperatura."
+                  3 -> "Límite temporal nativo."
+                  else -> "Motor detenido (código " + r.status + ")."
+                }
+              } catch (_: TimeoutCancellationException) {
+                result = "Tiempo máximo del piloto alcanzado."
+              } catch (e: CancellationException) {
+                result = "Prueba cancelada."
+                throw e
+              } catch (_: Exception) {
+                result = "No se pudo abrir o ejecutar el archivo. Comprueba el almacenamiento local y la RAM."
+              } finally {
+                if (standalone) {
+                  turns.add(question to result)
+                  activeQuestion = ""
+                  result = ""
+                }
+                GgufPilotGate.release()
+                job = null
+              }
+            }
+          }
+
+  }
+  if (standalone) {
+    fun back() {
+      job?.cancel()
+      if (chatOpen) {
+        chatOpen = false
+      } else {
+        onBack()
+      }
+    }
+    BackHandler { back() }
+    Column(
+      modifier = Modifier.fillMaxSize().imePadding().padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { back() }) { Text("‹ Volver") }
+        Text("AI Chat · GGUF", style = MaterialTheme.typography.titleLarge)
+      }
+      if (!chatOpen) {
+        Column(
+          modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+          Text("GQwen Intelligence", style = MaterialTheme.typography.headlineMedium)
+          Text("Modelos locales · motor GGUF CPU aislado")
+          Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+              Text("Gemma 4 E4B · Q4_K_M", style = MaterialTheme.typography.titleLarge)
+              Text("4,98 GB · ARM64 · LoRA v0.3 opcional")
+              Text("Modelo del laboratorio. La integridad se comprueba antes de ejecutar.")
+              if (!arm64) Text("Este motor requiere ARM64.")
+              Button(onClick = { install(null) }, enabled = arm64 && job == null, modifier = Modifier.fillMaxWidth()) {
+                Text(if (model == null) "Descargar" else "Descargar o verificar")
+              }
+              if (installing) {
+                LinearProgressIndicator(
+                  progress = { if (installTotal > 0) (installBytes.toDouble() / installTotal).toFloat().coerceIn(0f, 1f) else 0f },
+                  modifier = Modifier.fillMaxWidth(),
+                )
+                Text("${installBytes / GgufPilotSpec.MIB} / ${installTotal / GgufPilotSpec.MIB} MiB")
+                TextButton(onClick = { job?.cancel() }) { Text("Cancelar") }
+              }
+              OutlinedButton(onClick = { modelPicker.launch(arrayOf("*/*")) }, enabled = arm64 && job == null, modifier = Modifier.fillMaxWidth()) {
+                Text(if (model == null) "Importar GGUF" else "Cambiar GGUF")
+              }
+              OutlinedButton(onClick = { privateLoraPicker.launch(arrayOf("*/*")) }, enabled = arm64 && job == null, modifier = Modifier.fillMaxWidth()) {
+                Text(if (adapter == null) "Instalar LoRA privado · 34,9 MB" else "Cambiar LoRA privado")
+              }
+              if (adapter != null) TextButton(onClick = { adapter = null }, enabled = job == null) { Text("Sin LoRA") }
+              if (result.isNotEmpty()) Text(result)
+              Button(
+                onClick = { result = ""; chatOpen = true },
+                enabled = arm64 && model != null && job == null,
+                modifier = Modifier.fillMaxWidth(),
+              ) { Text("Iniciar chat") }
+            }
+          }
+        }
+      } else {
+        Text("Gemma E4B · CPU · " + if (adapter != null) "LoRA seleccionado" else "Sin LoRA")
+        Text("Experimental: cada consulta es independiente; el historial visible no se envía al modelo.", style = MaterialTheme.typography.bodySmall)
+        val scroll = rememberScrollState()
+        LaunchedEffect(turns.size, activeQuestion, result) { scroll.animateScrollTo(scroll.maxValue) }
+        Column(
+          Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          for ((question, answer) in turns) {
+            Card(Modifier.align(Alignment.End), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+              Text(question, Modifier.padding(12.dp))
+            }
+            Text(answer, Modifier.padding(8.dp))
+          }
+          if (activeQuestion.isNotEmpty()) {
+            Card(Modifier.align(Alignment.End), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+              Text(activeQuestion, Modifier.padding(12.dp))
+            }
+          }
+          if (result.isNotEmpty()) Text(result)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedTextField(
+            value = prompt, onValueChange = { prompt = it.take(4096) },
+            placeholder = { Text("Escribe un mensaje") }, enabled = job == null,
+            modifier = Modifier.weight(1f), maxLines = 4,
+          )
+          if (job != null) Button(onClick = { job?.cancel() }) { Text("Detener") }
+          else Button(onClick = { submit() }, enabled = arm64 && model != null && GgufPilotSpec.validPrompt(prompt)) { Text("Enviar") }
+        }
+      }
+    }
+    return
+  }
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     OutlinedButton(onClick = { expanded = !expanded }, enabled = job == null) {
       Text("GQwen Intelligence · GGUF (experimental)")
@@ -259,41 +418,8 @@ fun GqwenGgufPilot(modelManager: ModelManagerViewModel) {
       OutlinedTextField(value = prompt, onValueChange = { prompt = it.take(4096) },
         label = { Text("Consulta de prueba") }, enabled = job == null, modifier = Modifier.fillMaxWidth())
       Button(enabled = arm64 && model != null && GgufPilotSpec.validPrompt(prompt) && job == null,
-        onClick = {
-          val selected = model ?: return@Button
-          if (!resourcesOk(context, adapter != null, true)) {
-            result = "RAM disponible insuficiente o estado térmico elevado."
-          } else if (!modelManager.tryBeginGgufPilot()) {
-            result = "Cierra el modelo activo de Gallery y vuelve a Ajustes."
-          } else {
-            val selectedAdapter = adapter
-            val question = prompt
-            result = "Verificando SHA-256 y ejecutando CPU…"
-            job = scope.launch {
-              try {
-                val r = runPilot(context, selected, selectedAdapter, question)
-                result = when (r.status) {
-                  0, 10 -> (if (r.status == 10) "Respuesta parcial (límite de tokens)\n" else "") +
-                    r.text + "\n\n" + r.tokens + " tokens · " + r.ms + " ms (incluye hash y carga) · " + r.rss + " MiB RSS pico del servicio"
-                  13 -> "Archivo no admitido, SHA-256 incorrecto o proveedor no compatible."
-                  2 -> "Protección de memoria o temperatura."
-                  3 -> "Límite temporal nativo."
-                  else -> "Motor detenido (código " + r.status + ")."
-                }
-              } catch (_: TimeoutCancellationException) {
-                result = "Tiempo máximo del piloto alcanzado."
-              } catch (e: CancellationException) {
-                result = "Prueba cancelada."
-                throw e
-              } catch (_: Exception) {
-                result = "No se pudo abrir o ejecutar el archivo. Comprueba el almacenamiento local y la RAM."
-              } finally {
-                GgufPilotGate.release()
-                job = null
-              }
-            }
-          }
-        }) { Text("Probar CPU local") }
+        onClick = { submit() }
+      ) { Text("Probar CPU local") }
       if (job != null) OutlinedButton(onClick = { job?.cancel() }) { Text(if (installing) "Cancelar instalación" else "Cancelar prueba") }
       if (result.isNotEmpty()) Text(result)
     }
