@@ -249,7 +249,7 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
     }
     fun disconnect(){
         if(working||running>=0)return
-        cancelReconnect();jp?.detach();api?.close();jp=null;api=null;live=false;activeKernel=false
+        cancelReconnect();stopTransfer();jp?.detach();api?.close();jp=null;api=null;live=false;activeKernel=false
         docs=null;account=null;remote=null;dir="";authorized=false;created.clear()
         grants=emptySet();colabStatus="";driveStatus="";authStatus=""
         status="Desconectado. Las máquinas de Google pueden seguir activas."
@@ -266,7 +266,7 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
         google().release(m.name);created.remove(m.name)
         if(prefs.getString("previousMachine",null)==m.name)forget()
         if(jp?.machine==m.name){
-            cancelReconnect();jp?.detach();jp=Jupyter(google(),viewModelScope,::event);activeKernel=false;live=false;remote=null;dir=""
+            cancelReconnect();stopTransfer();jp?.detach();jp=Jupyter(google(),viewModelScope,::event);activeKernel=false;live=false;remote=null;dir=""
         }
         status="Solicitud de liberación enviada. Vuelve a consultar las sesiones."
         account=google().account()
@@ -289,6 +289,11 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
         val c=jp?:throw RemoteProblem("Falta acceder a Google.")
         c.begin(m.name);activeKernel=true
     }
+    // Start only from a visible user action, never from a reconnect.
+    private fun startTransfer():Boolean=try{
+        app.startService(android.content.Intent(app,TransferService::class.java));true
+    }catch(e:Exception){status="Android no permitió mantener la transferencia activa.";false}
+    private fun stopTransfer(){app.stopService(android.content.Intent(app,TransferService::class.java))}
     fun foreground(visible:Boolean){
         foreground=visible
         if(visible&&activeKernel&&!live)reconnect()
@@ -322,7 +327,7 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
         channel().restart();running=-1;live=false
     }
     fun end()=task("Cerrando kernel…"){
-        cancelReconnect();jp?.closeKernel();forget();activeKernel=false;live=false;remote=null;dir="";running=-1;seq.clear()
+        cancelReconnect();jp?.closeKernel();stopTransfer();forget();activeKernel=false;live=false;remote=null;dir="";running=-1;seq.clear()
         status="Kernel cerrado. La máquina puede seguir activa."
     }
     fun browse(folder:String)=task("Consultando archivos…"){
@@ -344,15 +349,16 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
         seq.clear()
         seq.addAll(indices.filter{it in 0 until book.size&&book.code(it)&&book.source(it).isNotBlank()})
         if(seq.isEmpty()){status="No hay código para ejecutar.";return}
+        if(!startTransfer()){seq.clear();return}
         sheet="";outputSize=book.json().length.toLong();next()
     }
     private fun next(){
-        if(seq.isEmpty()){running=-1;status="Ejecución finalizada en Colab";flush();return}
+        if(seq.isEmpty()){running=-1;stopTransfer();status="Ejecución finalizada en Colab";flush();return}
         val i=seq.removeFirst()
         try{
             channel().run(book.source(i));running=i;moveTo(i);book.clear(i);changed()
             status="Ejecutando celda "+(i+1)+" en Colab…"
-        }catch(e:Exception){running=-1;seq.clear();status=e.explain()}
+        }catch(e:Exception){running=-1;seq.clear();stopTransfer();status=e.explain()}
     }
     fun complete(i:Int)=guarded{
         val source=book.source(i)
@@ -372,8 +378,8 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
             }
             "lost"->{live=false;seq.clear();status="Se perdió el canal. No se reenviará código.";flush();if(foreground||running>=0)reconnect()}
             "renew"->status="Renueva el acceso para mantener la conexión."
-            "error_end"->{running=-1;seq.clear();status="El kernel devolvió un error. Se detuvo la cola.";flush()}
-            "uncertain","recovered_done"->{running=-1;seq.clear();status="El kernel está libre. Tras la desconexión pueden faltar resultados; revisa la evidencia.";flush()}
+            "error_end"->{running=-1;seq.clear();stopTransfer();status="El kernel devolvió un error. Se detuvo la cola.";flush()}
+            "uncertain","recovered_done"->{running=-1;seq.clear();stopTransfer();status="El kernel está libre. Tras la desconexión pueden faltar resultados; revisa la evidencia.";flush()}
             "done"->next()
             "needs_ui"->{seq.clear();status="Google pide una interacción del sitio oficial. Abre Colab web para autorizar. Puedes interrumpir la celda."}
             "complete_reply"->{
@@ -394,5 +400,5 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
             }
         }
     }
-    override fun onCleared(){cancelReconnect();jp?.detach();api?.close()}
+    override fun onCleared(){cancelReconnect();stopTransfer();jp?.detach();api?.close()}
 }
