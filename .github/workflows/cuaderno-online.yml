@@ -1,14 +1,20 @@
 name: Cuaderno Online · Android
 on:
   push:
-    branches: [app-cuaderno-online, app-cuaderno-online-v022]
+    branches: [app-cuaderno-online-v023]
     paths: ['Android/CuadernoOnline/**','.github/workflows/cuaderno-online.yml']
   workflow_dispatch:
+    inputs:
+      sign:
+        description: 'Firmar con la clave permanente y crear borrador privado'
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 jobs:
   android:
-    if: github.ref == 'refs/heads/app-cuaderno-online' || github.ref == 'refs/heads/app-cuaderno-online-v022'
+    if: github.ref == 'refs/heads/app-cuaderno-online-v023'
     runs-on: ubuntu-24.04
     timeout-minutes: 22
     defaults:
@@ -61,15 +67,15 @@ jobs:
   signed_draft:
     # Opt-in only; no key is generated and no public release is published.
     needs: android
-    if: github.ref == 'refs/heads/app-cuaderno-online-v022' && vars.CUADERNO_ENABLE_SIGNED_DRAFT == 'true'
+    if: github.ref == 'refs/heads/app-cuaderno-online-v023' && github.event_name == 'workflow_dispatch' && inputs.sign == true
     runs-on: ubuntu-24.04
     timeout-minutes: 8
-    environment: cuaderno-signing
+    environment: cuaderno-signing-v2
     permissions:
       actions: read
       contents: write
     concurrency:
-      group: cuaderno-signed-draft
+      group: cuaderno-v2-signed-draft
       cancel-in-progress: false
     steps:
       - name: Download APK from the successful build in this run
@@ -82,36 +88,36 @@ jobs:
           test -f unsigned/Cuaderno-unsigned.apk
       - name: Sign with the existing certificate and verify identity
         env:
-          CUADERNO_KEYSTORE_B64: ${{ secrets.CUADERNO_KEYSTORE_B64 }}
-          CUADERNO_KEY_PASSWORD: ${{ secrets.CUADERNO_KEY_PASSWORD }}
-          CUADERNO_CERT_SHA1: ${{ vars.CUADERNO_CERT_SHA1 }}
+          CUADERNO_V2_KEYSTORE_B64: ${{ secrets.CUADERNO_V2_KEYSTORE_B64 }}
+          CUADERNO_V2_KEY_PASSWORD: ${{ secrets.CUADERNO_V2_KEY_PASSWORD }}
+          CUADERNO_V2_CERT_SHA256: ${{ vars.CUADERNO_V2_CERT_SHA256 }}
         run: |
           set -euo pipefail
           umask 077
-          test -n "$CUADERNO_KEYSTORE_B64"
-          test -n "$CUADERNO_KEY_PASSWORD"
-          expected="$(printf '%s' "$CUADERNO_CERT_SHA1" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
-          [[ "$expected" =~ ^[0-9a-f]{40}$ ]]
+          test -n "$CUADERNO_V2_KEYSTORE_B64"
+          test -n "$CUADERNO_V2_KEY_PASSWORD"
+          expected="$(printf '%s' "$CUADERNO_V2_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
           keydir="$(mktemp -d)"
           trap 'rm -rf -- "$keydir"' EXIT
-          printf '%s' "$CUADERNO_KEYSTORE_B64" | base64 --decode > "$keydir/signing.p12"
-          unset CUADERNO_KEYSTORE_B64
+          printf '%s' "$CUADERNO_V2_KEYSTORE_B64" | base64 --decode > "$keydir/signing.p12"
+          unset CUADERNO_V2_KEYSTORE_B64
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/zipalign" -c -P 16 4 unsigned/Cuaderno-unsigned.apk
           "$tools/apksigner" sign --ks "$keydir/signing.p12" --ks-type PKCS12 --ks-key-alias android \
-            --ks-pass env:CUADERNO_KEY_PASSWORD --key-pass env:CUADERNO_KEY_PASSWORD \
+            --ks-pass env:CUADERNO_V2_KEY_PASSWORD --key-pass env:CUADERNO_V2_KEY_PASSWORD \
             --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
             --v4-signing-enabled false --out signed/Cuaderno-Online.apk unsigned/Cuaderno-unsigned.apk
-          unset CUADERNO_KEY_PASSWORD
+          unset CUADERNO_V2_KEY_PASSWORD
           "$tools/apksigner" verify --verbose --print-certs signed/Cuaderno-Online.apk > signed/verification.txt
-          test "$(grep -c '^Signer #[0-9]* certificate SHA-1 digest:' signed/verification.txt)" = 1
-          actual="$(sed -n 's/^Signer #1 certificate SHA-1 digest: //p' signed/verification.txt | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+          test "$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' signed/verification.txt)" = 1
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' signed/verification.txt | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
           test "$actual" = "$expected"
           grep -q '^Verified using v2 scheme (APK Signature Scheme v2): true' signed/verification.txt
           grep -q '^Verified using v3 scheme (APK Signature Scheme v3): true' signed/verification.txt
           "$tools/zipalign" -c -P 16 4 signed/Cuaderno-Online.apk
           "$tools/aapt" dump badging signed/Cuaderno-Online.apk > signed/badging.txt
-          grep -q "^package: name='com.alesssz.cuaderno.online' " signed/badging.txt
+          grep -q "^package: name='com.alesssz.cuaderno.online.v2' " signed/badging.txt
           grep -Eq "^native-code: 'arm64-v8a'[[:space:]]*$" signed/badging.txt
           (cd signed && sha256sum Cuaderno-Online.apk > SHA256SUMS.txt)
       - name: Create a draft with the direct APK asset
@@ -121,7 +127,7 @@ jobs:
           set -euo pipefail
           version="$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" signed/badging.txt)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          tag="cuaderno-online-v${version}"
+          tag="cuaderno-online-v2-${version}"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists. No replacement performed."
             exit 1
