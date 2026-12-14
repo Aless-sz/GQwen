@@ -37,6 +37,9 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
     private var changing by mutableStateOf(false)
     private val writer=Dispatchers.IO.limitedParallelism(1)
     var live by mutableStateOf(false)
+    var reconnecting by mutableStateOf(false);private set
+    private var foreground=false
+    private var retryJob:Job?=null
     var running by mutableIntStateOf(-1)
     var account by mutableStateOf<Account?>(null)
     var docs by mutableStateOf<List<Doc>?>(null)
@@ -246,7 +249,7 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
     }
     fun disconnect(){
         if(working||running>=0)return
-        jp?.detach();api?.close();jp=null;api=null;live=false;activeKernel=false
+        cancelReconnect();jp?.detach();api?.close();jp=null;api=null;live=false;activeKernel=false
         docs=null;account=null;remote=null;dir="";authorized=false;created.clear()
         grants=emptySet();colabStatus="";driveStatus="";authStatus=""
         status="Desconectado. Las máquinas de Google pueden seguir activas."
@@ -263,7 +266,7 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
         google().release(m.name);created.remove(m.name)
         if(prefs.getString("previousMachine",null)==m.name)forget()
         if(jp?.machine==m.name){
-            jp?.detach();jp=Jupyter(google(),viewModelScope,::event);activeKernel=false;live=false;remote=null;dir=""
+            cancelReconnect();jp?.detach();jp=Jupyter(google(),viewModelScope,::event);activeKernel=false;live=false;remote=null;dir=""
         }
         status="Solicitud de liberación enviada. Vuelve a consultar las sesiones."
         account=google().account()
@@ -286,14 +289,40 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
         val c=jp?:throw RemoteProblem("Falta acceder a Google.")
         c.begin(m.name);activeKernel=true
     }
-    fun reconnect()=task("Reconectando…"){jp?.reconnect();live=false}
+    fun foreground(visible:Boolean){
+        foreground=visible
+        if(visible&&activeKernel&&!live)reconnect()
+    }
+    private fun cancelReconnect(){retryJob?.cancel();retryJob=null;reconnecting=false}
+    fun reconnect(){
+        if(!activeKernel||live||retryJob?.isActive==true)return
+        val client=jp?:return
+        retryJob=viewModelScope.launch{
+            reconnecting=true
+            try{
+                repeat(3){attempt->
+                    if(jp!==client||!activeKernel||live||(!foreground&&running<0))return@launch
+                    status="Reconectando al mismo kernel ("+(attempt+1)+"/3)…"
+                    if(attempt>0)delay(if(attempt==1)2000 else 5000)
+                    withTimeoutOrNull(20000){while(working)delay(200)}
+                    if(jp!==client||!activeKernel||live||(!foreground&&running<0))return@launch
+                    if(!working)try{
+                        client.reconnect()
+                        withTimeoutOrNull(20000){while(!live&&jp===client&&activeKernel)delay(200)}
+                        if(live)return@launch
+                    }catch(e:Exception){if(e is CancellationException)throw e}
+                }
+                status="No se recuperó el canal. Comprueba la sesión; no se repitió código."
+            }finally{reconnecting=false}
+        }
+    }
     fun stop()=task("Solicitando interrupción…"){seq.clear();channel().interrupt()}
     fun restart()=task("Reiniciando kernel…"){
         seq.clear()
         channel().restart();running=-1;live=false
     }
     fun end()=task("Cerrando kernel…"){
-        jp?.closeKernel();forget();activeKernel=false;live=false;remote=null;dir="";running=-1;seq.clear()
+        cancelReconnect();jp?.closeKernel();forget();activeKernel=false;live=false;remote=null;dir="";running=-1;seq.clear()
         status="Kernel cerrado. La máquina puede seguir activa."
     }
     fun browse(folder:String)=task("Consultando archivos…"){
@@ -337,12 +366,14 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
     private fun event(kind:String,c:JSONObject){
         when(kind){
             "open"->{
-                live=true;activeKernel=true;status="Canal Jupyter abierto";sheet=""
+                live=true;activeKernel=true;status=if(running>=0)"Canal recuperado. Consultando la ejecución anterior…" else "Canal Jupyter abierto"
+                if(sheet=="Conexión")sheet=""
                 jp?.let{prefs.edit().putString("previousMachine",it.machine).putString("previousKernel",it.kernel).apply()}
             }
-            "lost"->{live=false;running=-1;seq.clear();status="Se perdió el canal. El código podría seguir en ejecución. No se reenviará."}
+            "lost"->{live=false;seq.clear();status="Se perdió el canal. No se reenviará código.";flush();if(foreground||running>=0)reconnect()}
             "renew"->status="Renueva el acceso para mantener la conexión."
             "error_end"->{running=-1;seq.clear();status="El kernel devolvió un error. Se detuvo la cola.";flush()}
+            "uncertain","recovered_done"->{running=-1;seq.clear();status="El kernel está libre. Tras la desconexión pueden faltar resultados; revisa la evidencia.";flush()}
             "done"->next()
             "needs_ui"->{seq.clear();status="Google pide una interacción del sitio oficial. Abre Colab web para autorizar. Puedes interrumpir la celda."}
             "complete_reply"->{
@@ -363,5 +394,5 @@ internal class Lab(private val app:Application): AndroidViewModel(app) {
             }
         }
     }
-    override fun onCleared(){jp?.detach();api?.close()}
+    override fun onCleared(){cancelReconnect();jp?.detach();api?.close()}
 }
