@@ -240,7 +240,7 @@ private fun NavigationPanel(lab:Lab,close:()->Unit,select:(String)->Unit){
                 Text("co",color=colors.primary,fontWeight=FontWeight.Black,fontSize=32.sp,letterSpacing=(-2).sp)
                 Column(Modifier.weight(1f).padding(start=12.dp)){
                     Text("Cuaderno",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
-                    Text("Online · 0.2.2",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                    Text("Online · 0.2.3",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                 }
                 IconButton(close){Icon(Icons.Default.Close,"Cerrar menú lateral")}
             }
