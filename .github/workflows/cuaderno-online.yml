@@ -112,7 +112,7 @@ jobs:
           "$tools/zipalign" -c -P 16 4 signed/Cuaderno-Online.apk
           "$tools/aapt" dump badging signed/Cuaderno-Online.apk > signed/badging.txt
           grep -q "^package: name='com.alesssz.cuaderno.online' " signed/badging.txt
-          grep -q "^native-code: 'arm64-v8a'$" signed/badging.txt
+          grep -Eq "^native-code: 'arm64-v8a'[[:space:]]*$" signed/badging.txt
           (cd signed && sha256sum Cuaderno-Online.apk > SHA256SUMS.txt)
       - name: Create a draft with the direct APK asset
         env:
