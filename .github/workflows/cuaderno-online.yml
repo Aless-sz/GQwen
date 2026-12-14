@@ -67,7 +67,7 @@ jobs:
   signed_draft:
     # Opt-in only; no key is generated and no public release is published.
     needs: android
-    if: github.ref == 'refs/heads/app-cuaderno-online-v023' && github.event_name == 'workflow_dispatch' && inputs.sign == true
+    if: github.ref == 'refs/heads/app-cuaderno-online-v023' && (vars.CUADERNO_V2_ENABLE_SIGNED_DRAFT == 'true' || (github.event_name == 'workflow_dispatch' && inputs.sign == true))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     environment: cuaderno-signing-v2
