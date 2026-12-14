@@ -25,6 +25,19 @@ jobs:
           java-version: "21"
       - name: SDK 37.1
         run: echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1"
+      - name: Validate bundled catalog
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          original = Path('../../model_allowlists/1_0_24.json').read_text()
+          fixed = original.replace('"Pixel 11 Pro Fold",\n          ]', '"Pixel 11 Pro Fold"\n          ]')
+          assert fixed != original
+          asset = Path('app/src/main/assets/gqwen_model_allowlist_fallback.json').read_text()
+          assert json.loads(asset) == json.loads(fixed)
+          assert len(json.loads(asset)['models']) == 16
+          print("Bundled catalog: 16 entries, matches normalized upstream snapshot")
+          PY
       - name: Compile and unit tests
         run: bash ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest --stacktrace
       - name: Hash debug APK

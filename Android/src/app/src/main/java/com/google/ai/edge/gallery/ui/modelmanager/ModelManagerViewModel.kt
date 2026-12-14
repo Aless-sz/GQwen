@@ -2507,6 +2507,7 @@ constructor(
               )
               var modelAllowlist = readModelAllowlistFromDisk(file = localTestAllowlistFile)
               val loadedFromTestAllowlist = modelAllowlist != null
+              var loadedFromBundledAllowlist = false
               if (loadedFromTestAllowlist) {
                 Log.w(
                   TAG,
@@ -2535,6 +2536,12 @@ constructor(
               }
 
               if (modelAllowlist == null) {
+                // A fresh installation must not depend on a versioned remote catalog existing.
+                modelAllowlist = readBundledModelAllowlist()
+                loadedFromBundledAllowlist = modelAllowlist != null
+              }
+
+              if (modelAllowlist == null) {
                 val activeDownloadModelNames = getActiveDownloadModelNamesForMigration()
                 storageMigrator.migrateModelDirectories(
                   ModelStorageMigrator.collectManagedModelDirNames(
@@ -2543,7 +2550,7 @@ constructor(
                   )
                 )
                 _uiState.update {
-                  it.copy(loadingModelAllowlistError = "Failed to load model list")
+                  it.copy(loadingModelAllowlist = false, loadingModelAllowlistError = "Failed to load model list")
                 }
                 return@launch
               }
@@ -2702,19 +2709,24 @@ constructor(
                   )
               }
 
-              // Process pending downloads.
-              Log.d(TAG, "loadModelAllowlist: Processing pending downloads")
-              processPendingDownloads()
-
-              // Start auto-downloads for models configured with autoDownloadsOnStartup.
-              Log.d(TAG, "loadModelAllowlist: Starting auto-download models")
-              startAutoDownloadModels()
+              // A bundled snapshot may be older than the remote catalog. Do not cancel
+              // unknown pending downloads or initiate automatic downloads from this fallback.
+              // Explicit user downloads remain available through the original model manager.
+              if (!loadedFromBundledAllowlist) {
+                Log.d(TAG, "loadModelAllowlist: Processing pending downloads")
+                processPendingDownloads()
+                Log.d(TAG, "loadModelAllowlist: Starting auto-download models")
+                startAutoDownloadModels()
+              }
               refreshSupplementaryStatuses()
               Log.d(TAG, "loadModelAllowlist: Done")
             } catch (e: CancellationException) {
               throw e
             } catch (e: Exception) {
               Log.e(TAG, "Failed to load model allowlist", e)
+              _uiState.update {
+                it.copy(loadingModelAllowlist = false, loadingModelAllowlistError = "Failed to load model list")
+              }
             }
           }
         }
@@ -2749,6 +2761,23 @@ constructor(
 
   fun setAppInForeground(foreground: Boolean) {
     lifecycleProvider.isAppInForeground = foreground
+  }
+
+  private fun readBundledModelAllowlist(): ModelAllowlist? {
+    return try {
+      val content = context.assets.open("gqwen_model_allowlist_fallback.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+      val result = Gson().fromJson(content, ModelAllowlist::class.java)
+      if (result == null || result.models.isEmpty()) {
+        Log.w(TAG, "Bundled catalog is empty")
+        null
+      } else {
+        Log.i(TAG, "Using bundled model catalog snapshot (1.0.24)")
+        result
+      }
+    } catch (e: Exception) {
+      Log.e(TAG, "Failed to read bundled model catalog", e)
+      null
+    }
   }
 
   private fun saveModelAllowlistToDisk(modelAllowlistContent: String) {
