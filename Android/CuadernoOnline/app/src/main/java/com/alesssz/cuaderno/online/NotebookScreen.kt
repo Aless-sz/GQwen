@@ -92,7 +92,7 @@ private fun Cell(lab:Lab,i:Int,light:Boolean){
                     putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE,true)
                 }
             }
-            context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
+            requireNotNull(context.getSystemService(android.content.ClipboardManager::class.java)).setPrimaryClip(clip)
             lab.status="Copiado"
         }catch(e:Exception){lab.status="No se pudo copiar el texto."}
     }
@@ -195,8 +195,8 @@ internal fun NotebookScreen(lab:Lab,login:(Access)->Unit){
                         Text(lab.title,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold)
                         Text(lab.saving,fontSize=11.sp,color=palette.onSurfaceVariant,lineHeight=14.sp)
                     }
-                    TextButton({lab.sheet="Conexión"}){
-                        Text(when {lab.live->"En línea";lab.colabOK->"Entornos";lab.driveOK->"Drive";lab.authorized->"Revisar";else->"Conectar"},color=if(lab.live&&!light)Color(0xff80d6aa) else palette.primary)
+                    TextButton({if(lab.activeKernel&&!lab.live&&!lab.reconnecting)lab.reconnect() else lab.sheet="Conexión"}){
+                        Text(when {lab.live->"En línea";lab.reconnecting->"Reconectando";lab.activeKernel->"Reconectar";lab.colabOK->"Entornos";lab.driveOK->"Drive";lab.authorized->"Revisar";else->"Conectar"},color=if(lab.live&&!light)Color(0xff80d6aa) else palette.primary)
                     }
                     IconButton({lab.sheet="Configuración"}){Icon(Icons.Default.Settings,"Configuración")}
                 }
