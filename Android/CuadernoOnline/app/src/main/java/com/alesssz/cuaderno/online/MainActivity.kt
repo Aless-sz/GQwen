@@ -86,5 +86,6 @@ class MainActivity : ComponentActivity() {
         outState.putString("awaiting",lab.waiting?.name)
         super.onSaveInstanceState(outState)
     }
-    override fun onStop(){lab.flush();super.onStop()}
+    override fun onStart(){super.onStart();lab.foreground(true)}
+    override fun onStop(){lab.foreground(false);lab.flush();super.onStop()}
 }
