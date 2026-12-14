@@ -320,6 +320,10 @@ fun GqwenGgufPilot(
         return
       }
     }
+          if (!arm64) {
+            result = "La inferencia GGUF requiere ARM64."
+            return
+          }
           val selected = model ?: return
           if (!resourcesOk(context, adapter != null, true)) {
             result = "RAM disponible insuficiente o estado térmico elevado."
@@ -438,7 +442,7 @@ fun GqwenGgufPilot(
         }
       } else {
         Text(
-          "Gemma E4B · CPU · " + if (adapter != null) "LoRA seleccionado" else "Sin LoRA",
+          if (model == null) "Herramientas locales · sin modelo cargado" else "Gemma E4B · CPU · " + if (adapter != null) "LoRA seleccionado" else "Sin LoRA",
           style = MaterialTheme.typography.labelLarge,
           modifier = Modifier.align(Alignment.CenterHorizontally),
         )
