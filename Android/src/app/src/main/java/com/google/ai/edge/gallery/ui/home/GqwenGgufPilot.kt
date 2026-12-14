@@ -198,12 +198,14 @@ fun GqwenGgufPilot(
   var activeQuestion by remember { mutableStateOf("") }
   var job by remember { mutableStateOf<Job?>(null) }
   var installing by remember { mutableStateOf(false) }
+  var installingLora by remember { mutableStateOf(false) }
   val bytesWritten = remember { AtomicLong(0) }
   var installBytes by remember { mutableStateOf(0L) }
   var installTotal by remember { mutableStateOf(0L) }
   fun install(loraUri: Uri?) {
     if (job != null) return
     val isLora = loraUri != null
+    installingLora = isLora
     installTotal = if (isLora) GgufPilotSpec.LORA_BYTES else GgufPilotSpec.BASE_BYTES
     bytesWritten.set(0)
     installBytes = 0
@@ -260,7 +262,7 @@ fun GqwenGgufPilot(
           if (!resourcesOk(context, adapter != null, true)) {
             result = "RAM disponible insuficiente o estado térmico elevado."
           } else if (!modelManager.tryBeginGgufPilot()) {
-            result = "Cierra el modelo activo de Gallery y vuelve a Ajustes."
+            result = "Cierra el modelo activo de Gallery antes de ejecutar GGUF."
           } else {
             val selectedAdapter = adapter
             val question = prompt
@@ -314,7 +316,8 @@ fun GqwenGgufPilot(
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = { back() }) { Text("‹ Volver") }
-        Text("AI Chat · GGUF", style = MaterialTheme.typography.titleLarge)
+        Text("AI Chat · GGUF", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        if (chatOpen) TextButton(onClick = { chatOpen = false }, enabled = job == null) { Text("+ LoRA") }
       }
       if (!chatOpen) {
         Column(
@@ -332,29 +335,43 @@ fun GqwenGgufPilot(
               Button(onClick = { install(null) }, enabled = arm64 && job == null, modifier = Modifier.fillMaxWidth()) {
                 Text(if (model == null) "Descargar" else "Descargar o verificar")
               }
-              if (installing) {
-                LinearProgressIndicator(
-                  progress = { if (installTotal > 0) (installBytes.toDouble() / installTotal).toFloat().coerceIn(0f, 1f) else 0f },
-                  modifier = Modifier.fillMaxWidth(),
-                )
-                Text("${installBytes / GgufPilotSpec.MIB} / ${installTotal / GgufPilotSpec.MIB} MiB")
-                TextButton(onClick = { job?.cancel() }) { Text("Cancelar") }
+              if (installing && !installingLora) {
+                GgufTransferProgress(installBytes, installTotal, onCancel = { job?.cancel() })
               }
               OutlinedButton(onClick = { modelPicker.launch(arrayOf("*/*")) }, enabled = arm64 && job == null, modifier = Modifier.fillMaxWidth()) {
                 Text(if (model == null) "Importar GGUF" else "Cambiar GGUF")
               }
-              OutlinedButton(onClick = { privateLoraPicker.launch(arrayOf("*/*")) }, enabled = arm64 && job == null, modifier = Modifier.fillMaxWidth()) {
-                Text(if (adapter == null) "Instalar LoRA privado · 34,9 MB" else "Cambiar LoRA privado")
-              }
-              if (adapter != null) TextButton(onClick = { adapter = null }, enabled = job == null) { Text("Sin LoRA") }
-              if (result.isNotEmpty()) Text(result)
-              Button(
-                onClick = { result = ""; chatOpen = true },
-                enabled = arm64 && model != null && job == null,
-                modifier = Modifier.fillMaxWidth(),
-              ) { Text("Iniciar chat") }
+              Text(if (model != null) "Archivo disponible · se verifica al ejecutar" else "Modelo no seleccionado", style = MaterialTheme.typography.bodySmall)
             }
           }
+          Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+              Text("GQwen · LoRA v0.3", style = MaterialTheme.typography.titleLarge)
+              Text("34,9 MB · Adaptador opcional para esta base exacta")
+              Text("Instala el archivo privado desde Drive o desde tu dispositivo. No se publica ni se requiere una cuenta en GQwen.")
+              Button(
+                onClick = { privateLoraPicker.launch(arrayOf("*/*")) },
+                enabled = arm64 && job == null,
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Text(if (adapter == null) "+ Instalar LoRA desde Drive o archivo" else "Verificar o seleccionar LoRA")
+              }
+              if (installing && installingLora) {
+                GgufTransferProgress(installBytes, installTotal, onCancel = { job?.cancel() })
+              }
+              Text(if (adapter != null) "LoRA seleccionado" else "Sin LoRA seleccionado", style = MaterialTheme.typography.bodySmall)
+              if (adapter != null) TextButton(onClick = { adapter = null }, enabled = job == null) { Text("Usar sin LoRA") }
+              if (adapter == null && installed(true) != null) {
+                TextButton(onClick = { adapter = installed(true) }, enabled = job == null) { Text("Usar LoRA instalado") }
+              }
+            }
+          }
+          if (result.isNotEmpty()) Text(result)
+          Button(
+            onClick = { result = ""; chatOpen = true },
+            enabled = arm64 && model != null && job == null,
+            modifier = Modifier.fillMaxWidth(),
+          ) { Text("Iniciar chat") }
         }
       } else {
         Text("Gemma E4B · CPU · " + if (adapter != null) "LoRA seleccionado" else "Sin LoRA")
@@ -424,4 +441,14 @@ fun GqwenGgufPilot(
       if (result.isNotEmpty()) Text(result)
     }
   }
+}
+
+/** Real installer byte count; completion is reported only after hash verification. */
+@Composable
+private fun GgufTransferProgress(bytes: Long, total: Long, onCancel: () -> Unit) {
+  val fraction = if (total > 0) (bytes.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
+  LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+  Text("${(fraction * 100).toInt()} % · ${bytes / GgufPilotSpec.MIB} / ${total / GgufPilotSpec.MIB} MiB")
+  Text("Transfiriendo o verificando. Mantén esta pantalla abierta.", style = MaterialTheme.typography.bodySmall)
+  TextButton(onClick = onCancel) { Text("Cancelar") }
 }
