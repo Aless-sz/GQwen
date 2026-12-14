@@ -172,7 +172,7 @@ print('Prueba de ejecución:', 347 * 29)"""
                             Entry("Reiniciar kernel",l.live){l.confirm("Se perderán las variables en memoria. ¿Reiniciar?"){l.restart()}}
                             Entry("Explorar archivos remotos",l.live){l.browse("")}
                             Entry("Insertar prueba de recursos",l.editable){l.add("code",metrics)}
-                            Entry("Cerrar kernel",l.activeKernel&&l.running<0){l.confirm("Se cerrará el kernel creado aquí. La máquina puede seguir activa."){l.end()}}
+                            Entry("Cerrar kernel",l.activeKernel&&!l.working){l.confirm("Se cerrará el kernel creado aquí y se interrumpirá cualquier ejecución pendiente. La máquina puede seguir activa."){l.end()}}
                             Note(l.mountedNotice)
                         }
                         "Conexión"->Connection(l,login)
