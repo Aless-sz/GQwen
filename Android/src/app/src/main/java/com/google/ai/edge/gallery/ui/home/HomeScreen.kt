@@ -169,10 +169,20 @@ fun HomeScreen(
 ) {
   val uiState by modelManagerViewModel.uiState.collectAsState()
   var showSettingsDialog by remember { mutableStateOf(false) }
+  var showGgufChat by remember { mutableStateOf(false) }
   var showTosDialog by remember { mutableStateOf(!tosViewModel.getIsTosAccepted()) }
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
   val isDevBuild = context.packageName.endsWith(".dev")
+
+  if (showGgufChat && !showTosDialog) {
+    GqwenGgufPilot(
+      modelManager = modelManagerViewModel,
+      standalone = true,
+      onBack = { showGgufChat = false },
+    )
+    return
+  }
 
   val tasks = uiState.tasks
 
@@ -469,6 +479,7 @@ fun HomeScreen(
                   featuredDecisionLabTask = featuredDecisionLabTask,
                   enableAnimation = enableAnimation,
                   navigateToTaskScreen = navigateToTaskScreen,
+                  onGgufChat = { showGgufChat = true },
                 )
 
                 Spacer(modifier = Modifier.height(innerPadding.calculateBottomPadding() + 10.dp))
@@ -758,6 +769,7 @@ private fun TaskList(
   featuredDecisionLabTask: Task?,
   enableAnimation: Boolean,
   navigateToTaskScreen: (Task) -> Unit,
+  onGgufChat: () -> Unit,
 ) {
   // Model list animation:
   //
@@ -828,6 +840,7 @@ private fun TaskList(
     contentPadding = PaddingValues(horizontal = 20.dp),
   ) { pageIndex ->
     val tasks = tasksByCategories[sortedCategories[pageIndex].id].orEmpty()
+    val showGguf = sortedCategories[pageIndex].id == Category.LLM.id
     Column(
       verticalArrangement = Arrangement.spacedBy(16.dp),
       modifier =
@@ -862,11 +875,48 @@ private fun TaskList(
               modifier = Modifier.weight(1f),
               square = true,
             )
+          } else if (showGguf) {
+            GgufChatCard(onClick = onGgufChat, modifier = Modifier.weight(1f))
           } else {
-            // Add a spacer to fill the remaining space if there's only one item in the last row
             Spacer(modifier = Modifier.weight(1f))
           }
         }
+      }
+      if (showGguf && tasks.size % 2 == 0) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+          GgufChatCard(onClick = onGgufChat, modifier = Modifier.weight(1f))
+          Spacer(modifier = Modifier.weight(1f))
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun GgufChatCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
+  Card(
+    modifier = modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)
+      .semantics(mergeDescendants = true) { role = Role.Button },
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxSize().padding(20.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+      Box(
+        modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(Icons.AutoMirrored.Rounded.ListAlt, contentDescription = null,
+          tint = MaterialTheme.colorScheme.onPrimaryContainer)
+      }
+      Column {
+        Text("1 modelo", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+          color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("AI Chat · GGUF", style = MaterialTheme.typography.titleMedium, minLines = 2, maxLines = 2)
+        Text("GQwen local · LoRA opcional", minLines = 2, maxLines = 2,
+          style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 14.sp),
+          color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
     }
   }
