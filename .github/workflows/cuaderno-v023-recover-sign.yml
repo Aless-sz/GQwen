@@ -42,10 +42,10 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          test -n "$CUADERNO_V2_KEYSTORE_B64"
-          test -n "$CUADERNO_V2_KEY_PASSWORD"
+          test -n "$CUADERNO_V2_KEYSTORE_B64" || { echo "::error::Missing keystore secret"; exit 1; }
+          test -n "$CUADERNO_V2_KEY_PASSWORD" || { echo "::error::Missing password secret"; exit 1; }
           expected="$(printf '%s' "$CUADERNO_V2_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
-          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Missing or malformed certificate fingerprint"; exit 1; }
           keydir="$(mktemp -d)"
           trap 'rm -rf -- "$keydir"' EXIT
           printf '%s' "$CUADERNO_V2_KEYSTORE_B64" | base64 --decode > "$keydir/signing.p12"
@@ -57,14 +57,24 @@ jobs:
             --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
             --v4-signing-enabled false --out signed/Cuaderno-Online.apk unsigned/Cuaderno-unsigned.apk
           unset CUADERNO_V2_KEY_PASSWORD
+          echo "Signing completed. Checking signature on supported Android versions."
           "$tools/apksigner" verify --verbose --print-certs signed/Cuaderno-Online.apk > signed/verification.txt
+          cat signed/verification.txt
           test "$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' signed/verification.txt)" = 1
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' signed/verification.txt | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
-          test "$actual" = "$expected"
-          grep -q '^Verified using v2 scheme (APK Signature Scheme v2): true' signed/verification.txt
+          test "$actual" = "$expected" || { echo "::error::Signing certificate does not match"; exit 1; }
+          echo "Certificate identity verified."
+          # With minSdk 31, normal verification can select v3 without reporting v2.
+          # Independently verify the v2 block on the API range that selects it.
+          "$tools/apksigner" verify --min-sdk-version 24 --max-sdk-version 27 --verbose --print-certs signed/Cuaderno-Online.apk > signed/verification-v2.txt
+          cat signed/verification-v2.txt
+          grep -q '^Verified using v2 scheme (APK Signature Scheme v2): true' signed/verification-v2.txt
+          v2cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' signed/verification-v2.txt | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+          test "$v2cert" = "$expected"
           grep -q '^Verified using v3 scheme (APK Signature Scheme v3): true' signed/verification.txt
           "$tools/zipalign" -c -P 16 4 signed/Cuaderno-Online.apk
           "$tools/aapt" dump badging signed/Cuaderno-Online.apk > signed/badging.txt
+          grep -E "^package:|^native-code:|^sdkVersion:" signed/badging.txt
           grep -q "^package: name='com.alesssz.cuaderno.online.v2' " signed/badging.txt
           grep -Eq "^native-code: 'arm64-v8a'[[:space:]]*$" signed/badging.txt
           (cd signed && sha256sum Cuaderno-Online.apk > SHA256SUMS.txt)
@@ -83,4 +93,4 @@ jobs:
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --prerelease \
             --target "f5e36b79beef0e94e90294551589a28389d904d9" --title "Cuaderno Online $version (experimental)" \
             --notes "APK verified against the existing signing certificate. Experimental; device validation pending. Source: f5e36b79beef0e94e90294551589a28389d904d9." \
-            signed/Cuaderno-Online.apk signed/SHA256SUMS.txt signed/verification.txt
+            signed/Cuaderno-Online.apk signed/SHA256SUMS.txt signed/verification.txt signed/verification-v2.txt
