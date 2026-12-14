@@ -14,3 +14,10 @@ Candidate only; not compiled or device-tested at this checkpoint. UI uses Galler
 
 ## Next test gate
 Existing free Linux public CI (no weights); check Kotlin compile, unit/instrumentation results, APK signature. Physical ARM64: install without deleting data; test home navigation, exact base and adapter reuse, both progress/cancel paths, bad file rejection, offline hello and programming, no-LoRA and LoRA, memory peak/temperature, stop/back and original Gallery regression. No merge until verification.
+
+## Agent Skills GGUF and visual component checkpoint
+- Separate Agent Skills · GGUF tile beside AI Chat · GGUF; shares private model/adapter files, no duplicate model.
+- Deterministic bounded two-operand calculator (including decimal comma and explicit rounding for nonterminating division), /ram Android available RAM and thermal status, /ayuda. All run without neural inference, network, arbitrary code evaluation or new permissions. Other requests use isolated CPU GGUF on ARM64. Eight JVM tests added, pending CI.
+- Original Agent Skills uses LiteRT ToolProvider, native tool-calling, constrained decoding and sessions. GGUF does not yet implement these; do not expose original tools, arbitrary code, MCP or device mutations as supported.
+- Shared Gallery MessageSender, MessageBodyText (Markdown), MessageBubbleShape, theme colors, empty-state typography and SendButton now reused. Plus menu includes adapter selection, new chat and agent help. Full visual parity, voice, attachments, streaming and contextual chat remain unverified/not implemented for GGUF.
+- Latest source checkpoint 7d9ae666ccb07ddce3be8585617c3b8a99413c5e; CI started on isolated branch, not a released APK.
