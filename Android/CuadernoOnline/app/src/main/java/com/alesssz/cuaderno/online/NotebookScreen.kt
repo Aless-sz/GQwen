@@ -78,6 +78,24 @@ private fun Cell(lab:Lab,i:Int,light:Boolean){
     val edge by animateColorAsState(if(current)color.primary else color.outlineVariant,label="Borde")
     var preview by remember(b,i){mutableStateOf(false)}
     val lexer=remember(light){PythonColors(light)}
+    val context=LocalContext.current
+    fun copyText(value:String){
+        if(value.isEmpty())return
+        if(value.toByteArray(Charsets.UTF_8).size>400*1024){
+            lab.status="Salida demasiado grande. Exporta el cuaderno para conservarla completa."
+            return
+        }
+        try{
+            val clip=android.content.ClipData.newPlainText("Cuaderno",value)
+            if(android.os.Build.VERSION.SDK_INT>=33){
+                clip.description.extras=android.os.PersistableBundle().apply{
+                    putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE,true)
+                }
+            }
+            context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
+            lab.status="Copiado"
+        }catch(e:Exception){lab.status="No se pudo copiar el texto."}
+    }
     val style=TextStyle(fontFamily=if(code)FontFamily.Monospace else FontFamily.SansSerif,
         color=color.onSurface,fontSize=lab.font.sp,lineHeight=(lab.font+7).sp)
     Surface(shape=RoundedCornerShape(19.dp),color=color.surfaceContainer,
@@ -95,6 +113,9 @@ private fun Cell(lab:Lab,i:Int,light:Boolean){
                 if(i>0)IconButton({lab.shift(i,-1)},enabled=lab.editable){Icon(Icons.Default.KeyboardArrowUp,"Subir celda")}
                 if(i+1<b.size)IconButton({lab.shift(i,1)},enabled=lab.editable){Icon(Icons.Default.KeyboardArrowDown,"Bajar celda")}
                 IconButton({lab.selected=i;lab.sheet="Celda"}){Icon(Icons.Default.MoreVert,"Opciones de celda "+(i+1))}
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.End){
+                TextButton({copyText(source)},enabled=source.isNotEmpty()){Text(if(code)"Copiar código" else "Copiar texto")}
             }
             if(preview&&!code){
                 Column(Modifier.padding(horizontal=16.dp,vertical=10.dp).clickable{preview=false}){
@@ -125,6 +146,26 @@ private fun Cell(lab:Lab,i:Int,light:Boolean){
             val outs=remember(b,i,lab.version){if(code)b.out(i) else emptyList()}
             if(outs.isNotEmpty()){
                 HorizontalDivider(color=color.outlineVariant)
+                Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.End){
+                    TextButton({
+                        val text=buildString{
+                            for(o in b.at(i).objects("outputs")){
+                                when(o.optString("output_type")){
+                                    "stream"->append(joinText(o.opt("text")))
+                                    "error"->{
+                                        val trace=o.optJSONArray("traceback")
+                                        append(if(trace==null||trace.length()==0)o.optString("evalue") else
+                                            (0 until trace.length()).joinToString("\n"){trace.optString(it)})
+                                        append('\n')
+                                    }
+                                    else->{val t=joinText(o.optJSONObject("data")?.opt("text/plain"))
+                                        if(t.isNotEmpty()){append(t);append('\n')}}
+                                }
+                            }
+                        }
+                        copyText(text.replace(Regex("\u001B\\[[0-9;]*[A-Za-z]"),""))
+                    }){Text("Copiar salida")}
+                }
                 Column(Modifier.fillMaxWidth().heightIn(max=520.dp).verticalScroll(rememberScrollState()).padding(10.dp)){
                     outs.forEach{ Results(it) }
                 }
